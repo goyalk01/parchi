@@ -1,0 +1,335 @@
+-- ShopBill schema v1. Rules live in docs/IMPLEMENTATION_PLAN.md (sections 7 and 8).
+-- Money = integer paise. Time = unix epoch seconds. Phone = normalized 10 digits or NULL.
+
+-- 1. Single-row shop setup. logo_bytes (not a file path) so backups carry the logo.
+CREATE TABLE shop_profile (
+    id              INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+    shop_name       TEXT    NOT NULL CHECK (length(trim(shop_name)) > 0),
+    owner_name      TEXT,
+    owner_phone     TEXT,
+    address         TEXT,
+    upi_id          TEXT,
+    gstin           TEXT,
+    logo_bytes      BLOB    CHECK (logo_bytes IS NULL OR length(logo_bytes) <= 65536),
+    bill_prefix     TEXT    NOT NULL DEFAULT 'INV-',
+    last_bill_seq   INTEGER NOT NULL DEFAULT 0 CHECK (last_bill_seq >= 0),
+    updated_at      INTEGER NOT NULL
+);
+
+-- 2. Customers: name-only or phone-only allowed; phone unique when present (NULLs may repeat).
+CREATE TABLE customers (
+    id          INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    name        TEXT    CHECK (name IS NULL OR length(trim(name)) > 0),
+    phone       TEXT    UNIQUE CHECK (phone IS NULL OR length(trim(phone)) > 0),
+    notes       TEXT,
+    created_at  INTEGER NOT NULL,
+    CHECK (name IS NOT NULL OR phone IS NOT NULL)
+);
+
+-- 3. Optional catalog (soft delete).
+CREATE TABLE catalog_items (
+    id                   INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    name                 TEXT    NOT NULL CHECK (length(trim(name)) > 0),
+    default_price_paise  INTEGER NOT NULL CHECK (default_price_paise >= 0),
+    unit                 TEXT,
+    is_active            INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    created_at           INTEGER NOT NULL
+);
+
+-- 4. Bills (immutable after save; only active -> void).
+CREATE TABLE bills (
+    id                    INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    bill_number           TEXT    NOT NULL UNIQUE,
+    customer_id           INTEGER REFERENCES customers(id) ON DELETE RESTRICT,
+    subtotal_paise        INTEGER NOT NULL CHECK (subtotal_paise >= 0),
+    discount_paise        INTEGER NOT NULL DEFAULT 0 CHECK (discount_paise >= 0),
+    total_paise           INTEGER NOT NULL CHECK (total_paise >= 0),
+    status                TEXT    NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'void')),
+    note                  TEXT,
+    shop_name_override    TEXT,
+    owner_phone_override  TEXT,
+    created_at            INTEGER NOT NULL,
+    CHECK (discount_paise <= subtotal_paise),
+    CHECK (total_paise = subtotal_paise - discount_paise)
+);
+
+-- 5. Bill lines (name and price are snapshots).
+CREATE TABLE bill_items (
+    id                INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    bill_id           INTEGER NOT NULL REFERENCES bills(id) ON DELETE CASCADE,
+    catalog_item_id   INTEGER REFERENCES catalog_items(id) ON DELETE SET NULL,
+    item_name         TEXT    NOT NULL CHECK (length(trim(item_name)) > 0),
+    qty               REAL    NOT NULL DEFAULT 1.0 CHECK (qty > 0),
+    unit              TEXT,
+    unit_price_paise  INTEGER NOT NULL CHECK (unit_price_paise >= 0),
+    line_total_paise  INTEGER NOT NULL CHECK (line_total_paise >= 0)
+);
+
+-- 6. Payments ledger (append-only; only active -> void allowed).
+CREATE TABLE payments (
+    id              INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    bill_id         INTEGER REFERENCES bills(id) ON DELETE RESTRICT,
+    customer_id     INTEGER REFERENCES customers(id) ON DELETE RESTRICT,
+    source_bill_id  INTEGER REFERENCES bills(id) ON DELETE RESTRICT,
+    amount_paise    INTEGER NOT NULL CHECK (amount_paise > 0),
+    mode            TEXT    NOT NULL DEFAULT 'cash' CHECK (mode IN ('cash', 'upi', 'bank', 'other')),
+    status          TEXT    NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'void')),
+    note            TEXT,
+    paid_at         INTEGER NOT NULL,
+    CHECK (bill_id IS NOT NULL OR customer_id IS NOT NULL)
+);
+
+-- Indexes (partial indexes keep the file small and queries fast).
+CREATE INDEX idx_bills_customer_active
+    ON bills(customer_id, created_at DESC)
+    WHERE status = 'active' AND customer_id IS NOT NULL;
+
+CREATE INDEX idx_bills_created_active
+    ON bills(created_at DESC)
+    WHERE status = 'active';
+
+CREATE INDEX idx_bill_items_bill_id
+    ON bill_items(bill_id);
+
+CREATE INDEX idx_bill_items_autosuggest
+    ON bill_items(item_name COLLATE NOCASE, id DESC);
+
+CREATE INDEX idx_payments_customer_active
+    ON payments(customer_id)
+    WHERE status = 'active' AND customer_id IS NOT NULL;
+
+CREATE INDEX idx_payments_paid_at_active
+    ON payments(paid_at DESC)
+    WHERE status = 'active';
+
+CREATE INDEX idx_payments_bill_id
+    ON payments(bill_id)
+    WHERE bill_id IS NOT NULL;
+
+-- T1: a bill payment carries the bill's exact customer_id (NULL for walk-ins).
+CREATE TRIGGER trg_payments_match_bill_customer
+BEFORE INSERT ON payments
+WHEN NEW.bill_id IS NOT NULL
+BEGIN
+    SELECT RAISE(ABORT, 'Payment customer_id must match bill customer_id')
+    WHERE NEW.customer_id IS NOT (SELECT customer_id FROM bills WHERE id = NEW.bill_id);
+END;
+
+-- T2: no payment on a void bill, and no overpayment of a bill.
+CREATE TRIGGER trg_payments_validate_bill
+BEFORE INSERT ON payments
+WHEN NEW.bill_id IS NOT NULL AND NEW.status = 'active'
+BEGIN
+    SELECT RAISE(ABORT, 'Cannot record a payment on a void bill')
+    WHERE (SELECT status FROM bills WHERE id = NEW.bill_id) != 'active';
+
+    SELECT RAISE(ABORT, 'Bill payment exceeds bill total')
+    WHERE (
+        COALESCE((SELECT SUM(amount_paise) FROM payments
+                  WHERE bill_id = NEW.bill_id AND status = 'active'), 0)
+        + NEW.amount_paise
+    ) > (SELECT total_paise FROM bills WHERE id = NEW.bill_id);
+END;
+
+-- T3: an advance's source bill belongs to the same customer, and the row is a lump sum.
+CREATE TRIGGER trg_payments_match_source_bill_customer
+BEFORE INSERT ON payments
+WHEN NEW.source_bill_id IS NOT NULL
+BEGIN
+    SELECT RAISE(ABORT, 'Advance source_bill_id must belong to the same customer')
+    WHERE NEW.bill_id IS NOT NULL
+       OR NEW.customer_id IS NULL
+       OR NEW.customer_id IS NOT (SELECT customer_id FROM bills WHERE id = NEW.source_bill_id);
+END;
+
+-- T4: payments are append-only; only active -> void (and note edits) allowed.
+CREATE TRIGGER trg_payments_immutable
+BEFORE UPDATE ON payments
+BEGIN
+    SELECT RAISE(ABORT, 'Payments are append-only; only active -> void is allowed')
+    WHERE NEW.id != OLD.id
+       OR NEW.bill_id IS NOT OLD.bill_id
+       OR NEW.customer_id IS NOT OLD.customer_id
+       OR NEW.source_bill_id IS NOT OLD.source_bill_id
+       OR NEW.amount_paise != OLD.amount_paise
+       OR NEW.mode != OLD.mode
+       OR NEW.paid_at != OLD.paid_at
+       OR (OLD.status = 'void' AND NEW.status != 'void');
+END;
+
+-- T5: bills are immutable; only active -> void (note and overrides stay editable).
+CREATE TRIGGER trg_bills_immutable
+BEFORE UPDATE ON bills
+BEGIN
+    SELECT RAISE(ABORT, 'Bills are immutable; only active -> void is allowed')
+    WHERE NEW.id != OLD.id
+       OR NEW.bill_number != OLD.bill_number
+       OR NEW.customer_id IS NOT OLD.customer_id
+       OR NEW.subtotal_paise != OLD.subtotal_paise
+       OR NEW.discount_paise != OLD.discount_paise
+       OR NEW.total_paise != OLD.total_paise
+       OR NEW.created_at != OLD.created_at
+       OR (OLD.status = 'void' AND NEW.status != 'void');
+END;
+
+-- ---------------------------------------------------------------------------
+-- Named queries
+-- ---------------------------------------------------------------------------
+
+-- Bills tab: every bill, walk-ins included. Pass :includeVoid = 1 to show void bills.
+-- :q matches bill number or customer name/phone ('' matches everything).
+recentBills:
+SELECT
+    b.id,
+    b.bill_number,
+    b.customer_id,
+    b.total_paise,
+    b.status,
+    b.created_at,
+    COALESCE(c.name, c.phone) AS customer_label,
+    COALESCE((SELECT SUM(p.amount_paise) FROM payments p
+              WHERE p.bill_id = b.id AND p.status = 'active'), 0) AS paid_paise
+FROM bills b
+LEFT JOIN customers c ON c.id = b.customer_id
+WHERE (:includeVoid = 1 OR b.status = 'active')
+  AND (:q = ''
+       OR b.bill_number LIKE '%' || :q || '%'
+       OR COALESCE(c.name, '') LIKE '%' || :q || '%'
+       OR COALESCE(c.phone, '') LIKE '%' || :q || '%')
+ORDER BY b.created_at DESC, b.id DESC
+LIMIT :limit OFFSET :offset;
+
+-- Customer list: bills and payments aggregated in separate CTEs (no join fan-out).
+customerKhata:
+WITH bill_totals AS (
+    SELECT customer_id,
+           COUNT(*)         AS visit_count,
+           MAX(created_at)  AS last_visit_at,
+           SUM(total_paise) AS total_billed_paise
+    FROM bills
+    WHERE status = 'active' AND customer_id IS NOT NULL
+    GROUP BY customer_id
+),
+payment_totals AS (
+    SELECT customer_id, SUM(amount_paise) AS total_paid_paise
+    FROM payments
+    WHERE status = 'active' AND customer_id IS NOT NULL
+    GROUP BY customer_id
+)
+SELECT
+    c.id,
+    COALESCE(c.name, c.phone)                                           AS display_name,
+    c.phone,
+    COALESCE(b.visit_count, 0)                                          AS visit_count,
+    b.last_visit_at,
+    COALESCE(b.total_billed_paise, 0)                                   AS total_billed_paise,
+    COALESCE(p.total_paid_paise, 0)                                     AS total_paid_paise,
+    COALESCE(b.total_billed_paise, 0) - COALESCE(p.total_paid_paise, 0) AS pending_paise
+FROM customers c
+LEFT JOIN bill_totals b    ON b.customer_id = c.id
+LEFT JOIN payment_totals p ON p.customer_id = c.id
+ORDER BY pending_paise DESC, b.last_visit_at DESC;
+
+-- One customer's net balance: positive = owes, negative = advance credit.
+customerPending:
+SELECT
+    (SELECT COALESCE(SUM(total_paise), 0) FROM bills
+     WHERE customer_id = :customerId AND status = 'active')
+  - (SELECT COALESCE(SUM(amount_paise), 0) FROM payments
+     WHERE customer_id = :customerId AND status = 'active') AS pending_paise;
+
+-- Inputs for the two-pass FIFO badges (computeCustomerFifo).
+customerBillsForFifo:
+SELECT
+    b.id AS bill_id,
+    b.bill_number,
+    b.created_at,
+    b.total_paise,
+    COALESCE((SELECT SUM(p.amount_paise) FROM payments p
+              WHERE p.bill_id = b.id AND p.status = 'active'), 0) AS direct_paid_paise
+FROM bills b
+WHERE b.customer_id = :customerId AND b.status = 'active'
+ORDER BY b.created_at ASC, b.id ASC;
+
+customerLumpSumPaid:
+SELECT COALESCE(SUM(amount_paise), 0) AS total_paise
+FROM payments
+WHERE customer_id = :customerId AND bill_id IS NULL AND status = 'active';
+
+-- Auto-suggest: catalog first, then the latest manual price per name. Escape % _ \ in Dart first.
+autoSuggestItems:
+WITH candidates AS (
+    SELECT name AS name,
+           default_price_paise AS unit_price_paise,
+           unit AS unit,
+           1 AS priority,
+           id AS recency,
+           'catalog' AS source
+    FROM catalog_items
+    WHERE is_active = 1
+      AND name LIKE :escapedPrefix || '%' ESCAPE '\'
+
+    UNION ALL
+
+    SELECT bi.item_name AS name,
+           bi.unit_price_paise AS unit_price_paise,
+           bi.unit AS unit,
+           2 AS priority,
+           bi.id AS recency,
+           'history' AS source
+    FROM bill_items bi
+    INNER JOIN bills b ON b.id = bi.bill_id
+    WHERE b.status = 'active'
+      AND bi.catalog_item_id IS NULL
+      AND bi.item_name LIKE :escapedPrefix || '%' ESCAPE '\'
+),
+ranked AS (
+    SELECT name, unit_price_paise, unit, source, priority,
+           ROW_NUMBER() OVER (
+               PARTITION BY lower(name)
+               ORDER BY priority ASC, recency DESC
+           ) AS rn
+    FROM candidates
+)
+SELECT name, unit_price_paise, unit, source
+FROM ranked
+WHERE rn = 1
+ORDER BY priority ASC, name COLLATE NOCASE ASC
+LIMIT 8;
+
+-- Daily summary. Pass local-midnight epoch seconds. New udhaar is frozen at :dayEnd.
+dailySummary:
+WITH period_bills AS (
+    SELECT id, total_paise
+    FROM bills
+    WHERE status = 'active' AND created_at >= :dayStart AND created_at < :dayEnd
+),
+period_payments AS (
+    SELECT
+        COALESCE(SUM(CASE WHEN mode = 'cash'  THEN amount_paise ELSE 0 END), 0) AS cash_collected_paise,
+        COALESCE(SUM(CASE WHEN mode = 'upi'   THEN amount_paise ELSE 0 END), 0) AS upi_collected_paise,
+        COALESCE(SUM(CASE WHEN mode = 'bank'  THEN amount_paise ELSE 0 END), 0) AS bank_collected_paise,
+        COALESCE(SUM(CASE WHEN mode = 'other' THEN amount_paise ELSE 0 END), 0) AS other_collected_paise,
+        COALESCE(SUM(amount_paise), 0)                                          AS total_collected_paise
+    FROM payments
+    WHERE status = 'active' AND paid_at >= :dayStart AND paid_at < :dayEnd
+),
+bill_paid_by_day_end AS (
+    SELECT p.bill_id, SUM(p.amount_paise) AS paid_by_day_end
+    FROM payments p
+    INNER JOIN period_bills pb ON pb.id = p.bill_id
+    WHERE p.status = 'active' AND p.paid_at < :dayEnd
+    GROUP BY p.bill_id
+)
+SELECT
+    (SELECT COUNT(*) FROM period_bills)                                      AS bill_count,
+    (SELECT COALESCE(SUM(total_paise), 0) FROM period_bills)                 AS total_sales_paise,
+    pp.cash_collected_paise,
+    pp.upi_collected_paise,
+    pp.bank_collected_paise,
+    pp.other_collected_paise,
+    pp.total_collected_paise,
+    (SELECT COALESCE(SUM(pb.total_paise - COALESCE(bp.paid_by_day_end, 0)), 0)
+     FROM period_bills pb
+     LEFT JOIN bill_paid_by_day_end bp ON bp.bill_id = pb.id)                AS new_udhaar_paise
+FROM period_payments pp;
