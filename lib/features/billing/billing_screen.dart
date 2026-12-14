@@ -352,7 +352,7 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
     final unit = line.unit;
     final quantity = [
       _quantityText(line.qty),
-      if (unit != null) unit,
+      ?unit,
     ].join(' ');
     final expanded = _expanded == index;
     return Column(

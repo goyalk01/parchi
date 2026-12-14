@@ -154,7 +154,7 @@ class ReceiptWidget extends StatelessWidget {
             ),
             if (name != null || phone != null) ...[
               const SizedBox(height: 8),
-              Text([if (name != null) name, if (phone != null) phone].join(' · ')),
+              Text([?name, ?phone].join(' · ')),
               if (name != null && data.visitNumber != null && data.visitNumber! > 0)
                 Text('Visit #${data.visitNumber}', style: _muted),
             ],
