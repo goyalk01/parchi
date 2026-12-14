@@ -3,36 +3,10 @@
 // ignore_for_file: deprecated_member_use
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'app.dart';
 
 void main() {
-  runApp(const ShopBillApp());
-}
-
-class ShopBillApp extends StatelessWidget {
-  const ShopBillApp({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'ShopBill',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
-      ),
-      home: const _PlaceholderHomeScreen(),
-    );
-  }
-}
-
-class _PlaceholderHomeScreen extends StatelessWidget {
-  const _PlaceholderHomeScreen();
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('ShopBill')),
-      body: const Center(
-        child: Text('ShopBill setup ready'),
-      ),
-    );
-  }
+  runApp(const ProviderScope(child: ShopBillApp()));
 }
