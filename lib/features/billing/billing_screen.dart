@@ -9,7 +9,7 @@ import '../../db/ledger_types.dart';
 import '../../domain/money.dart';
 import '../../domain/phone.dart';
 import '../../providers/app_providers.dart';
-import 'bill_saved_dialog.dart';
+import 'bill_success_sheet.dart';
 import 'billing_draft.dart';
 import 'customer_picker_sheet.dart';
 import 'discount_sheet.dart';
@@ -23,11 +23,15 @@ class BillingScreen extends ConsumerStatefulWidget {
   const BillingScreen({
     super.key,
     required this.shopName,
+    required this.onOpenBill,
+    this.initialCustomerLabel,
     this.upiId,
     this.active = true,
   });
 
   final String shopName;
+  final ValueChanged<int> onOpenBill;
+  final String? initialCustomerLabel;
   final String? upiId;
   final bool active;
 
@@ -40,7 +44,7 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
   final _qty = TextEditingController();
   final _unit = TextEditingController();
   int? _expanded;
-  String? _customerLabel;
+  late String? _customerLabel = widget.initialCustomerLabel;
   String? _shopOverride;
   String? _phoneOverride;
   String? _error;
@@ -271,10 +275,13 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
       }
       if (!mounted) return;
       _clearLocalFields();
-      await showDialog<void>(
+      await showModalBottomSheet<void>(
         context: context,
-        barrierDismissible: false,
-        builder: (_) => BillSavedDialog(bill: bill, plan: plan),
+        isDismissible: false,
+        enableDrag: false,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (_) => BillSuccessSheet(bill: bill, plan: plan),
       );
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -521,6 +528,7 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
   @override
   Widget build(BuildContext context) {
     final draft = ref.watch(billingDraftProvider);
+    final lastBillId = ref.watch(lastBillIdProvider).asData?.value;
     return PopScope(
       canPop: !_busy && (!widget.active || draft.lines.isEmpty),
       onPopInvokedWithResult: (didPop, result) {
@@ -533,6 +541,11 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
         appBar: AppBar(
           title: Text(_shopOverride ?? widget.shopName),
           actions: [
+            if (lastBillId != null)
+              TextButton(
+                onPressed: _busy ? null : () => widget.onOpenBill(lastBillId),
+                child: const Text('Last bill'),
+              ),
             PopupMenuButton<_Edit>(
               enabled: !_busy,
               onSelected: _edit,

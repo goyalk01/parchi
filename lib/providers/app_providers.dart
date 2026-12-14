@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show OrderingTerm;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../db/app_database.dart';
@@ -5,6 +6,8 @@ import '../db/ledger_types.dart';
 import '../domain/checkout_payment_plan.dart';
 import '../domain/money.dart';
 import '../features/billing/billing_draft.dart';
+import '../services/receipt_data.dart';
+import '../services/receipt_image_service.dart';
 
 final appDatabaseProvider = Provider<AppDatabase>((ref) {
   final db = AppDatabase();
@@ -15,6 +18,19 @@ final appDatabaseProvider = Provider<AppDatabase>((ref) {
 final nowEpochProvider = Provider<int Function()>((ref) {
   return () => DateTime.now().millisecondsSinceEpoch ~/ 1000;
 });
+
+final receiptImageServiceProvider = Provider<ReceiptImageService>(
+  (ref) => CachedReceiptImageService(),
+);
+
+// The last inserted ID survives process death and device clock changes.
+final lastBillIdProvider = StreamProvider<int?>((ref) {
+  final db = ref.watch(appDatabaseProvider);
+  final query = db.select(db.bills)
+    ..orderBy([(bill) => OrderingTerm.desc(bill.id)])
+    ..limit(1);
+  return query.watchSingleOrNull().map((bill) => bill?.id);
+}, retry: (_, _) => null);
 
 class ShopProfileView {
   const ShopProfileView({required this.shopName, this.upiId});
@@ -69,6 +85,25 @@ class BillingDraftNotifier extends Notifier<BillingDraft> {
       state = state.setKeepExcessAsAdvance(keep);
 
   void switchShortCashToPartPay() => state = state.switchShortCashToPartPay();
+
+  void duplicate(ReceiptData bill) {
+    state = BillingDraft(
+      customerId: bill.customerId,
+      discountType: DiscountType.flat,
+      discountValue: bill.discountPaise,
+      note: bill.note,
+      lines: List<DraftLine>.unmodifiable([
+        for (final line in bill.lines)
+          DraftLine(
+            name: line.name,
+            unitPricePaise: line.unitPricePaise,
+            qty: line.qty,
+            unit: line.unit,
+            catalogItemId: line.catalogItemId,
+          ),
+      ]),
+    );
+  }
 
   Future<CreatedBillResult> saveBill({
     String? shopNameOverride,
