@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'features/billing/billing_screen.dart';
 import 'features/setup/setup_screen.dart';
 import 'providers/app_providers.dart';
 
@@ -53,16 +54,17 @@ class ShopBillApp extends ConsumerWidget {
         ),
         data: (shop) => shop == null
             ? const SetupScreen()
-            : HomeShell(shopName: shop.shopName),
+            : HomeShell(shopName: shop.shopName, upiId: shop.upiId),
       ),
     );
   }
 }
 
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, required this.shopName});
+  const HomeShell({super.key, required this.shopName, this.upiId});
 
   final String shopName;
+  final String? upiId;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -87,17 +89,32 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    final destination = _destinations[_selectedIndex];
     return Scaffold(
-      appBar: AppBar(
-        title: Text(_selectedIndex == 0 ? widget.shopName : destination.label),
+      body: IndexedStack(
+        index: _selectedIndex,
+        children: [
+          BillingScreen(
+            shopName: widget.shopName,
+            upiId: widget.upiId,
+            active: _selectedIndex == 0,
+          ),
+          for (final destination in _destinations.skip(1))
+            Scaffold(
+              appBar: AppBar(title: Text(destination.label)),
+              body: Center(child: Text('${destination.label} is coming soon.')),
+            ),
+        ],
       ),
-      body: Center(child: Text('${destination.label} is coming soon.')),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _selectedIndex,
-        onDestinationSelected: (index) => setState(() => _selectedIndex = index),
-        destinations: _destinations,
-      ),
+      bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
+          ? null
+          : NavigationBar(
+              selectedIndex: _selectedIndex,
+              onDestinationSelected: (index) {
+                FocusScope.of(context).unfocus();
+                setState(() => _selectedIndex = index);
+              },
+              destinations: _destinations,
+            ),
     );
   }
 }

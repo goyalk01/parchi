@@ -166,14 +166,34 @@ class BillingDraft {
     if (!qty.isFinite || qty <= 0) {
       throw ArgumentError.value(qty, 'qty', 'Must be finite and positive');
     }
+    return _replaceLine(index, qty: qty, unit: _lines[index].unit);
+  }
+
+  BillingDraft setLineUnit(int index, String? unit) =>
+      _replaceLine(index, qty: _lines[index].qty, unit: unit);
+
+  BillingDraft markLineSavedToCatalog(int index, int catalogItemId) =>
+      _replaceLine(
+        index,
+        qty: _lines[index].qty,
+        unit: _lines[index].unit,
+        catalogItemId: catalogItemId,
+      );
+
+  BillingDraft _replaceLine(
+    int index, {
+    required double qty,
+    required String? unit,
+    int? catalogItemId,
+  }) {
     final line = _lines[index];
     final updated = List<DraftLine>.of(_lines);
     updated[index] = DraftLine(
       name: line.name,
       unitPricePaise: line.unitPricePaise,
       qty: qty,
-      unit: line.unit,
-      catalogItemId: line.catalogItemId,
+      unit: unit,
+      catalogItemId: catalogItemId ?? line.catalogItemId,
     );
     return copyWith(lines: updated, keepExcessAsAdvance: false);
   }

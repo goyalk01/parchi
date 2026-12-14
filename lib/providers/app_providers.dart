@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../db/app_database.dart';
+import '../db/ledger_types.dart';
 import '../domain/checkout_payment_plan.dart';
 import '../domain/money.dart';
 import '../features/billing/billing_draft.dart';
@@ -11,17 +12,24 @@ final appDatabaseProvider = Provider<AppDatabase>((ref) {
   return db;
 });
 
+final nowEpochProvider = Provider<int Function()>((ref) {
+  return () => DateTime.now().millisecondsSinceEpoch ~/ 1000;
+});
+
 class ShopProfileView {
-  const ShopProfileView({required this.shopName});
+  const ShopProfileView({required this.shopName, this.upiId});
 
   final String shopName;
+  final String? upiId;
 }
 
 final shopProfileProvider = StreamProvider<ShopProfileView?>((ref) {
   final db = ref.watch(appDatabaseProvider);
   final query = db.select(db.shopProfile)..where((shop) => shop.id.equals(1));
   return query.watchSingleOrNull().map(
-    (shop) => shop == null ? null : ShopProfileView(shopName: shop.shopName),
+    (shop) => shop == null
+        ? null
+        : ShopProfileView(shopName: shop.shopName, upiId: shop.upiId),
   );
 }, retry: (_, _) => null);
 
@@ -39,6 +47,12 @@ class BillingDraftNotifier extends Notifier<BillingDraft> {
 
   void setLineQty(int index, double qty) => state = state.setLineQty(index, qty);
 
+  void setLineUnit(int index, String? unit) =>
+      state = state.setLineUnit(index, unit);
+
+  void markLineSavedToCatalog(int index, int catalogItemId) =>
+      state = state.markLineSavedToCatalog(index, catalogItemId);
+
   void setCustomer(int? id) => state = state.setCustomer(id);
 
   void setDiscount(DiscountType type, int value) =>
@@ -55,6 +69,25 @@ class BillingDraftNotifier extends Notifier<BillingDraft> {
       state = state.setKeepExcessAsAdvance(keep);
 
   void switchShortCashToPartPay() => state = state.switchShortCashToPartPay();
+
+  Future<CreatedBillResult> saveBill({
+    String? shopNameOverride,
+    String? ownerPhoneOverride,
+  }) async {
+    final draft = state;
+    final result = await ref.read(appDatabaseProvider).createBillWithPayments(
+      nowEpoch: ref.read(nowEpochProvider)(),
+      items: [for (final line in draft.lines) line.toBillItemInput()],
+      plan: draft.plan,
+      customerId: draft.customerId,
+      discountPaise: draft.discountPaise,
+      note: draft.note,
+      shopNameOverride: shopNameOverride,
+      ownerPhoneOverride: ownerPhoneOverride,
+    );
+    if (ref.mounted && identical(state, draft)) reset();
+    return result;
+  }
 
   void reset() => state = const BillingDraft();
 }
