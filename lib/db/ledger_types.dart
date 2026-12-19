@@ -1,3 +1,58 @@
+import 'dart:typed_data';
+
+typedef DatabaseSummary = ({
+  int activeBillCount,
+  int billCount,
+  int customerCount,
+  String sqliteVersion,
+});
+
+String? billPrefixError(String input) {
+  final prefix = input.trim();
+  if (prefix.isEmpty || prefix.runes.length > 10 || RegExp(r'\s').hasMatch(prefix)) {
+    return 'Use 1 to 10 characters without spaces.';
+  }
+  return null;
+}
+
+class ShopProfileView {
+  const ShopProfileView({
+    required this.shopName,
+    required this.billPrefix,
+    this.ownerName,
+    this.ownerPhone,
+    this.address,
+    this.upiId,
+    this.gstin,
+    this.logoBytes,
+  });
+
+  final String shopName;
+  final String billPrefix;
+  final String? ownerName;
+  final String? ownerPhone;
+  final String? address;
+  final String? upiId;
+  final String? gstin;
+  final Uint8List? logoBytes;
+}
+
+class CatalogEntry {
+  const CatalogEntry({
+    required this.id,
+    required this.name,
+    required this.pricePaise,
+    required this.active,
+    this.unit,
+  });
+
+  final int id;
+  final String name;
+  final int pricePaise;
+  final bool active;
+  final String? unit;
+}
+
 class BillItemInput {
   const BillItemInput({
     this.catalogItemId,

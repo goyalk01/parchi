@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
@@ -11,6 +13,11 @@ class AppDatabase extends _$AppDatabase {
   /// Pass an in-memory executor in tests: AppDatabase(NativeDatabase.memory()).
   AppDatabase([QueryExecutor? executor])
       : super(executor ?? driftDatabase(name: 'shopbill'));
+
+  Future<void>? _closing;
+
+  @override
+  Future<void> close() => _closing ??= super.close();
 
   /// Keep at 1 while you test with fake data on your own phone.
   /// From the first REAL bill on your dad's phone, every schema change needs a
@@ -27,6 +34,178 @@ class AppDatabase extends _$AppDatabase {
           await customStatement('PRAGMA journal_mode = WAL;');
         },
       );
+
+  Stream<ShopProfileView?> watchShopProfile() {
+    final query = select(shopProfile)..where((shop) => shop.id.equals(1));
+    return query.watchSingleOrNull().map(
+      (shop) => shop == null
+          ? null
+          : ShopProfileView(
+              shopName: shop.shopName,
+              billPrefix: shop.billPrefix,
+              ownerName: shop.ownerName,
+              ownerPhone: shop.ownerPhone,
+              address: shop.address,
+              upiId: shop.upiId,
+              gstin: shop.gstin,
+              logoBytes: shop.logoBytes,
+            ),
+    );
+  }
+
+  Future<void> updateShopProfile({
+    required String shopName,
+    String? ownerName,
+    String? ownerPhone,
+    String? address,
+    String? upiId,
+    String? gstin,
+    Uint8List? logoBytes,
+    bool clearLogo = false,
+    required String billPrefix,
+    required int nowEpoch,
+  }) async {
+    final name = shopName.trim();
+    if (name.isEmpty) throw ArgumentError('Enter a shop name.');
+    final prefixError = billPrefixError(billPrefix);
+    if (prefixError != null) throw ArgumentError(prefixError);
+    if (logoBytes != null && logoBytes.lengthInBytes > 65536) {
+      throw ArgumentError('The shop logo must be at most 64 KB.');
+    }
+
+    final changed = await (update(shopProfile)..where((s) => s.id.equals(1)))
+        .write(
+          ShopProfileCompanion(
+            shopName: Value(name),
+            ownerName: Value(_trimToNull(ownerName)),
+            ownerPhone: Value(_trimToNull(ownerPhone)),
+            address: Value(_trimToNull(address)),
+            upiId: Value(_trimToNull(upiId)),
+            gstin: Value(_trimToNull(gstin)),
+            billPrefix: Value(billPrefix.trim()),
+            logoBytes: clearLogo
+                ? const Value(null)
+                : Value.absentIfNull(logoBytes),
+            updatedAt: Value(nowEpoch),
+          ),
+        );
+    if (changed == 0) throw StateError('Shop profile is missing.');
+  }
+
+  Stream<List<CatalogEntry>> watchCatalogItems({bool includeInactive = false}) {
+    final query = select(catalogItems);
+    if (!includeInactive) query.where((item) => item.isActive.equals(1));
+    return query.watch().map((rows) {
+      final entries = [
+        for (final row in rows)
+          CatalogEntry(
+            id: row.id,
+            name: row.name,
+            pricePaise: row.defaultPricePaise,
+            unit: row.unit,
+            active: row.isActive == 1,
+          ),
+      ];
+      entries.sort((a, b) {
+        final order = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        return order == 0 ? a.id.compareTo(b.id) : order;
+      });
+      return entries;
+    });
+  }
+
+  Future<int> addCatalogItem({
+    required String name,
+    required int pricePaise,
+    String? unit,
+    required int nowEpoch,
+  }) async {
+    final itemName = _validateCatalogItem(name, pricePaise);
+    return transaction(() async {
+      await _checkCatalogName(itemName);
+      return into(catalogItems).insert(
+        CatalogItemsCompanion.insert(
+          name: itemName,
+          defaultPricePaise: pricePaise,
+          unit: Value(_trimToNull(unit)),
+          isActive: const Value(1),
+          createdAt: nowEpoch,
+        ),
+      );
+    });
+  }
+
+  Future<void> updateCatalogItem({
+    required int id,
+    required String name,
+    required int pricePaise,
+    String? unit,
+  }) async {
+    final itemName = _validateCatalogItem(name, pricePaise);
+    await transaction(() async {
+      await _checkCatalogName(itemName, exceptId: id);
+      final changed = await (update(catalogItems)..where((c) => c.id.equals(id)))
+          .write(
+            CatalogItemsCompanion(
+              name: Value(itemName),
+              defaultPricePaise: Value(pricePaise),
+              unit: Value(_trimToNull(unit)),
+            ),
+          );
+      if (changed == 0) throw StateError('Catalog item is missing.');
+    });
+  }
+
+  Future<void> setCatalogItemActive(int id, bool active) {
+    return transaction(() async {
+      final row = await (select(catalogItems)..where((c) => c.id.equals(id)))
+          .getSingleOrNull();
+      if (row == null) throw StateError('Catalog item is missing.');
+      if (active) await _checkCatalogName(row.name, exceptId: id);
+      await (update(catalogItems)..where((c) => c.id.equals(id))).write(
+        CatalogItemsCompanion(isActive: Value(active ? 1 : 0)),
+      );
+    });
+  }
+
+  Future<void> _checkCatalogName(String name, {int? exceptId}) async {
+    final query = select(catalogItems)..where((item) => item.isActive.equals(1));
+    final foldedName = name.toLowerCase();
+    final activeItems = await query.get();
+    if (activeItems.any(
+      (item) => item.id != exceptId && item.name.toLowerCase() == foldedName,
+    )) {
+      throw StateError('An item with this name already exists.');
+    }
+  }
+
+  Stream<int> watchActiveBillCount() => customSelect(
+    "SELECT COUNT(*) AS count FROM bills WHERE status = 'active'",
+    readsFrom: {bills},
+  ).watchSingle().map((row) => row.read<int>('count'));
+
+  Future<DatabaseSummary> readDatabaseSummary() =>
+      _databaseSummary().getSingle();
+
+  Stream<DatabaseSummary> watchDatabaseSummary() =>
+      _databaseSummary().watchSingle();
+
+  Selectable<DatabaseSummary> _databaseSummary() => customSelect(
+    '''
+      SELECT (SELECT COUNT(*) FROM bills WHERE status = 'active') AS active_bills,
+             (SELECT COUNT(*) FROM bills) AS bills,
+             (SELECT COUNT(*) FROM customers) AS customers,
+             sqlite_version() AS version
+    ''',
+    readsFrom: {bills, customers},
+  ).map(
+    (row) => (
+      activeBillCount: row.read<int>('active_bills'),
+      billCount: row.read<int>('bills'),
+      customerCount: row.read<int>('customers'),
+      sqliteVersion: row.read<String>('version'),
+    ),
+  );
 
   Future<CreatedBillResult> createBillWithPayments({
     required int nowEpoch,
@@ -88,8 +267,14 @@ class AppDatabase extends _$AppDatabase {
           .getSingleOrNull();
       if (shop == null) throw StateError('Shop profile is missing.');
 
-      final sequence = shop.lastBillSeq + 1;
-      final billNumber = '${shop.billPrefix}$sequence';
+      var sequence = shop.lastBillSeq + 1;
+      var billNumber = '${shop.billPrefix}$sequence';
+      // A changed prefix can produce a number used by a previous prefix.
+      while (await (select(bills)..where((b) => b.billNumber.equals(billNumber)))
+              .getSingleOrNull() != null) {
+        sequence++;
+        billNumber = '${shop.billPrefix}$sequence';
+      }
       await (update(shopProfile)..where((s) => s.id.equals(1))).write(
         ShopProfileCompanion(
           lastBillSeq: Value(sequence),
@@ -251,4 +436,16 @@ class AppDatabase extends _$AppDatabase {
 Value<String?> _optionalText(String? text) {
   if (text == null || text.trim().isEmpty) return const Value.absent();
   return Value(text);
+}
+
+String? _trimToNull(String? text) {
+  final trimmed = text?.trim();
+  return trimmed == null || trimmed.isEmpty ? null : trimmed;
+}
+
+String _validateCatalogItem(String name, int pricePaise) {
+  final trimmed = name.trim();
+  if (trimmed.isEmpty) throw ArgumentError('Enter an item name.');
+  if (pricePaise < 0) throw ArgumentError('Enter a non-negative price.');
+  return trimmed;
 }

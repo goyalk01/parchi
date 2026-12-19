@@ -1,6 +1,5 @@
 // ignore_for_file: deprecated_member_use
 
-import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,6 +8,8 @@ import '../../db/ledger_types.dart';
 import '../../domain/money.dart';
 import '../../domain/phone.dart';
 import '../../providers/app_providers.dart';
+import '../shared/form_sheet.dart';
+import 'backup_banner.dart';
 import 'bill_success_sheet.dart';
 import 'billing_draft.dart';
 import 'customer_picker_sheet.dart';
@@ -27,6 +28,7 @@ class BillingScreen extends ConsumerStatefulWidget {
     this.initialCustomerLabel,
     this.upiId,
     this.active = true,
+    this.onOpenSettings,
   });
 
   final String shopName;
@@ -34,6 +36,7 @@ class BillingScreen extends ConsumerStatefulWidget {
   final String? initialCustomerLabel;
   final String? upiId;
   final bool active;
+  final VoidCallback? onOpenSettings;
 
   @override
   ConsumerState<BillingScreen> createState() => _BillingScreenState();
@@ -64,24 +67,7 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
     super.dispose();
   }
 
-  Future<T?> _sheet<T>(Widget child) {
-    FocusScope.of(context).unfocus();
-    return showModalBottomSheet<T>(
-      context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      builder: (context) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-        child: SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: child,
-          ),
-        ),
-      ),
-    );
-  }
+  Future<T?> _sheet<T>(Widget child) => showFormSheet<T>(context, child);
 
   Future<bool> _pickCustomer({bool requiredForUdhaar = false}) async {
     final customer = await _sheet<CustomerChoice>(
@@ -299,16 +285,16 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
     });
     try {
       final db = ref.read(appDatabaseProvider);
-      final id = await db.into(db.catalogItems).insert(
-        CatalogItemsCompanion.insert(
-          name: line.name,
-          defaultPricePaise: line.unitPricePaise,
-          unit: Value.absentIfNull(line.unit),
-          createdAt: ref.read(nowEpochProvider)(),
-        ),
+      final id = await db.addCatalogItem(
+        name: line.name,
+        pricePaise: line.unitPricePaise,
+        unit: line.unit,
+        nowEpoch: ref.read(nowEpochProvider)(),
       );
       if (!mounted) return;
       _notifier.markLineSavedToCatalog(index, id);
+    } on StateError catch (error) {
+      if (mounted) setState(() => _error = error.message);
     } catch (_) {
       if (mounted) setState(() => _error = 'Could not add this item to the catalog.');
     } finally {
@@ -572,6 +558,8 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (widget.onOpenSettings case final openSettings?)
+                      BackupBanner(onOpenSettings: openSettings),
                     ConstrainedBox(
                       constraints: BoxConstraints(maxHeight: height * 0.27),
                       child: SingleChildScrollView(

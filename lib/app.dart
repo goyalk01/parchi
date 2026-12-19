@@ -3,12 +3,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'db/ledger_types.dart';
 import 'features/billing/billing_screen.dart';
 import 'features/bills/bill_detail_screen.dart';
 import 'features/bills/bills_tab.dart';
+import 'features/settings/restore_screen.dart';
+import 'features/settings/settings_tab.dart';
 import 'features/setup/setup_screen.dart';
 import 'providers/app_providers.dart';
+import 'services/backup_service.dart' show backupsCacheFolder;
+import 'services/local_file_exports.dart';
 import 'services/receipt_data.dart';
+
+enum _HomeMode { normal, restoring, recoveryRequired }
 
 class ShopBillApp extends ConsumerStatefulWidget {
   const ShopBillApp({super.key});
@@ -18,10 +25,20 @@ class ShopBillApp extends ConsumerStatefulWidget {
 }
 
 class _ShopBillAppState extends ConsumerState<ShopBillApp> {
+  final _navigatorKey = GlobalKey<NavigatorState>();
+  final _homeMode = ValueNotifier(_HomeMode.normal);
+
   @override
   void initState() {
     super.initState();
     _clearOldReceipts();
+    _clearOldBackups();
+  }
+
+  @override
+  void dispose() {
+    _homeMode.dispose();
+    super.dispose();
   }
 
   Future<void> _clearOldReceipts() async {
@@ -33,15 +50,51 @@ class _ShopBillAppState extends ConsumerState<ShopBillApp> {
     }
   }
 
+  Future<void> _clearOldBackups() async {
+    try {
+      final now = DateTime.fromMillisecondsSinceEpoch(
+        ref.read(nowEpochProvider)() * 1000,
+      );
+      await clearOldCachedFiles(
+        await temporarySubdirectory(backupsCacheFolder),
+        cutoff: now.subtract(const Duration(hours: 1)),
+      );
+    } catch (_) {
+      debugPrint('Backup cache cleanup unavailable.');
+    }
+  }
+
+  Future<void> _restore(RestoreRequest request) async {
+    final navigator = _navigatorKey.currentState;
+    if (navigator == null || _homeMode.value != _HomeMode.normal) return;
+    _homeMode.value = _HomeMode.restoring;
+    final canReturnToBilling = await navigator.push<bool>(
+      MaterialPageRoute<bool>(
+        fullscreenDialog: true,
+        builder: (_) => RestoreScreen(request: request),
+      ),
+    );
+    if (!mounted) return;
+    navigator.popUntil((route) => route.isFirst);
+    _homeMode.value = canReturnToBilling == true
+        ? _HomeMode.normal
+        : _HomeMode.recoveryRequired;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final profile = ref.watch(shopProfileProvider);
+    final warningColors = ColorScheme.fromSeed(seedColor: Colors.amber);
     return MaterialApp(
+      navigatorKey: _navigatorKey,
       title: 'ShopBill',
       theme: ThemeData(
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
         visualDensity: VisualDensity.standard,
+        bannerTheme: MaterialBannerThemeData(
+          backgroundColor: warningColors.primaryContainer,
+          contentTextStyle: TextStyle(color: warningColors.onPrimaryContainer),
+        ),
         materialTapTargetSize: MaterialTapTargetSize.padded,
         inputDecorationTheme: const InputDecorationThemeData(
           border: OutlineInputBorder(),
@@ -50,50 +103,73 @@ class _ShopBillAppState extends ConsumerState<ShopBillApp> {
           style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
         ),
       ),
-      home: profile.when(
-        skipLoadingOnRefresh: false,
-        loading: () => const Scaffold(
-          body: Center(
-            child: CircularProgressIndicator(semanticsLabel: 'Loading shop'),
+      home: ValueListenableBuilder<_HomeMode>(
+        valueListenable: _homeMode,
+        builder: (context, mode, _) => switch (mode) {
+          _HomeMode.normal => _ShopHome(onRestore: _restore),
+          _HomeMode.restoring => const Scaffold(),
+          _HomeMode.recoveryRequired => const Scaffold(
+            body: Center(child: Text('ShopBill stopped after a restore error.')),
           ),
-        ),
-        error: (_, _) => Scaffold(
-          body: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text('Could not load your shop details.'),
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    onPressed: () => ref.invalidate(appDatabaseProvider),
-                    child: const Text('Retry'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        data: (shop) => shop == null
-            ? const SetupScreen()
-            : HomeShell(shopName: shop.shopName, upiId: shop.upiId),
+        },
       ),
     );
   }
 }
 
-class HomeShell extends ConsumerStatefulWidget {
-  const HomeShell({super.key, required this.shopName, this.upiId});
+class _ShopHome extends ConsumerWidget {
+  const _ShopHome({required this.onRestore});
 
-  final String shopName;
-  final String? upiId;
+  final Future<void> Function(RestoreRequest request) onRestore;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final profile = ref.watch(shopProfileProvider);
+    return profile.when(
+      skipLoadingOnRefresh: false,
+      loading: () => const Scaffold(
+        body: Center(
+          child: CircularProgressIndicator(semanticsLabel: 'Loading shop'),
+        ),
+      ),
+      error: (_, _) => Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Could not load your shop details.'),
+                const SizedBox(height: 16),
+                FilledButton(
+                  onPressed: () => ref.invalidate(appDatabaseProvider),
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      data: (shop) => shop == null
+          ? const SetupScreen()
+          : HomeShell(profile: shop, onRestore: onRestore),
+    );
+  }
+}
+
+class HomeShell extends ConsumerStatefulWidget {
+  const HomeShell({super.key, required this.profile, required this.onRestore});
+
+  final ShopProfileView profile;
+  final Future<void> Function(RestoreRequest request) onRestore;
 
   @override
   ConsumerState<HomeShell> createState() => _HomeShellState();
 }
 
 class _HomeShellState extends ConsumerState<HomeShell> {
+  static const _settingsIndex = 4;
+
   static const _destinations = [
     NavigationDestination(icon: Icon(Icons.point_of_sale), label: 'Billing'),
     NavigationDestination(
@@ -111,6 +187,13 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   int _selectedIndex = 0;
   int _draftVersion = 0;
   String? _customerLabel;
+  bool _settingsBusy = false;
+
+  void _selectTab(int index) {
+    if (_settingsBusy) return;
+    FocusScope.of(context).unfocus();
+    setState(() => _selectedIndex = index);
+  }
 
   Future<void> _openBill(int id) async {
     FocusScope.of(context).unfocus();
@@ -136,28 +219,31 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         children: [
           BillingScreen(
             key: ValueKey(_draftVersion),
-            shopName: widget.shopName,
+            shopName: widget.profile.shopName,
             initialCustomerLabel: _customerLabel,
             onOpenBill: _openBill,
-            upiId: widget.upiId,
+            upiId: widget.profile.upiId,
             active: _selectedIndex == 0,
+            onOpenSettings: () => _selectTab(_settingsIndex),
           ),
           BillsTab(onOpenBill: _openBill),
-          for (final destination in _destinations.skip(2))
+          for (final destination in _destinations.sublist(2, _settingsIndex))
             Scaffold(
               appBar: AppBar(title: Text(destination.label)),
               body: Center(child: Text('${destination.label} is coming soon.')),
             ),
+          SettingsTab(
+            profile: widget.profile,
+            onBusyChanged: (busy) => setState(() => _settingsBusy = busy),
+            onRestore: widget.onRestore,
+          ),
         ],
       ),
       bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
           ? null
           : NavigationBar(
               selectedIndex: _selectedIndex,
-              onDestinationSelected: (index) {
-                FocusScope.of(context).unfocus();
-                setState(() => _selectedIndex = index);
-              },
+              onDestinationSelected: _settingsBusy ? null : _selectTab,
               destinations: _destinations,
             ),
     );

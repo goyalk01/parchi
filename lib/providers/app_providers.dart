@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart' show OrderingTerm;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../db/app_database.dart';
 import '../db/ledger_types.dart';
@@ -24,7 +25,7 @@ final receiptImageServiceProvider = Provider<ReceiptImageService>(
 );
 
 // The last inserted ID survives process death and device clock changes.
-final lastBillIdProvider = StreamProvider<int?>((ref) {
+final lastBillIdProvider = StreamProvider.autoDispose<int?>((ref) {
   final db = ref.watch(appDatabaseProvider);
   final query = db.select(db.bills)
     ..orderBy([(bill) => OrderingTerm.desc(bill.id)])
@@ -32,22 +33,47 @@ final lastBillIdProvider = StreamProvider<int?>((ref) {
   return query.watchSingleOrNull().map((bill) => bill?.id);
 }, retry: (_, _) => null);
 
-class ShopProfileView {
-  const ShopProfileView({required this.shopName, this.upiId});
-
-  final String shopName;
-  final String? upiId;
-}
-
-final shopProfileProvider = StreamProvider<ShopProfileView?>((ref) {
-  final db = ref.watch(appDatabaseProvider);
-  final query = db.select(db.shopProfile)..where((shop) => shop.id.equals(1));
-  return query.watchSingleOrNull().map(
-    (shop) => shop == null
-        ? null
-        : ShopProfileView(shopName: shop.shopName, upiId: shop.upiId),
-  );
+final shopProfileProvider = StreamProvider.autoDispose<ShopProfileView?>((ref) {
+  return ref.watch(appDatabaseProvider).watchShopProfile();
 }, retry: (_, _) => null);
+
+final catalogItemsProvider = StreamProvider.autoDispose.family<List<CatalogEntry>, bool>(
+  (ref, includeInactive) => ref.watch(appDatabaseProvider).watchCatalogItems(
+    includeInactive: includeInactive,
+  ),
+  retry: (_, _) => null,
+);
+
+final activeBillCountProvider = StreamProvider.autoDispose<int>((ref) {
+  return ref.watch(appDatabaseProvider).watchActiveBillCount();
+}, retry: (_, _) => null);
+
+final databaseSummaryProvider = StreamProvider.autoDispose<DatabaseSummary>((ref) {
+  return ref.watch(appDatabaseProvider).watchDatabaseSummary();
+}, retry: (_, _) => null);
+
+const lastBackupEpochKey = 'last_backup_epoch';
+
+final preferencesProvider = FutureProvider<SharedPreferences>(
+  (ref) => SharedPreferences.getInstance(),
+  retry: (_, _) => null,
+);
+
+final lastBackupEpochProvider = FutureProvider<int?>((ref) async {
+  final preferences = await ref.watch(preferencesProvider.future);
+  return int.tryParse(preferences.getString(lastBackupEpochKey) ?? '');
+}, retry: (_, _) => null);
+
+final backupBannerDismissedProvider = NotifierProvider<BackupBannerDismissal, bool>(
+  BackupBannerDismissal.new,
+);
+
+class BackupBannerDismissal extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void dismiss() => state = true;
+}
 
 final billingDraftProvider = NotifierProvider<BillingDraftNotifier, BillingDraft>(
   BillingDraftNotifier.new,

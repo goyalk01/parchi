@@ -3,15 +3,14 @@
 import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show Value;
-import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image_picker/image_picker.dart';
 
 import '../../db/app_database.dart';
 import '../../domain/phone.dart';
 import '../../providers/app_providers.dart';
-import '../../services/logo_processor.dart';
+import '../../services/shop_logo_picker.dart';
+import '../shared/shop_logo_preview.dart';
 
 class SetupScreen extends ConsumerStatefulWidget {
   const SetupScreen({super.key});
@@ -72,16 +71,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
     });
 
     try {
-      final picked = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 1600,
-        maxHeight: 1600,
-      );
-      if (!mounted || picked == null) return;
-      final bytes = await picked.readAsBytes();
-      if (!mounted) return;
-      final processed = await compute(processShopLogoBytes, bytes);
-      if (!mounted) return;
+      final processed = await pickShopLogo();
+      if (!mounted || processed == null) return;
       setState(() => _logoBytes = processed);
     } on FormatException catch (error) {
       if (!mounted) return;
@@ -261,17 +252,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
           enabled: !_saving,
           decoration: const InputDecoration(labelText: 'Bill Prefix'),
         ),
-        if (logo != null)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Image.memory(
-              logo,
-              width: 72,
-              height: 72,
-              fit: BoxFit.cover,
-              semanticLabel: 'Shop logo preview',
-            ),
-          ),
+        if (logo != null) ShopLogoPreview(bytes: logo),
         if (_logoError case final message?)
           Text(
             message,
