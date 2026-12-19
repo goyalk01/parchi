@@ -37,7 +37,7 @@ jobs:
             if [ -f "test/widget_test.dart" ]; then
               had_widget_test=1
             fi
-            flutter create --project-name shopbill --org com.yourname --platforms=android .
+            flutter create --project-name shopbill --org com.goyalk01 --platforms=android .
             if [ "$had_widget_test" -eq 0 ] && [ -f "test/widget_test.dart" ]; then
               rm -f test/widget_test.dart
             fi
@@ -45,6 +45,20 @@ jobs:
 
       - name: Install dependencies
         run: flutter pub get
+
+      - name: Upload repo scaffold
+        uses: actions/upload-artifact@v4
+        with:
+          name: repo-scaffold
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            android/**
+            pubspec.lock
+            !android/local.properties
+            !android/.gradle/**
+            !android/**/build/**
+            !android/**/.cxx/**
 
       - name: Generate Drift database code
         run: dart run build_runner build --delete-conflicting-outputs
@@ -55,7 +69,7 @@ jobs:
           flutter test
 
       - name: Build Universal Release APK
-        run: flutter build apk --release --target-platform android-arm,android-arm64
+        run: flutter build apk --release --target-platform android-arm,android-arm64 --build-number=${{ github.run_number }}
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
