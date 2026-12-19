@@ -3,7 +3,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../db/app_database.dart';
 import '../../db/ledger_types.dart';
 import '../../domain/money.dart';
 import '../../domain/phone.dart';
