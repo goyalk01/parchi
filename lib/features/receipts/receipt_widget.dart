@@ -22,8 +22,17 @@ class ReceiptWidget extends StatelessWidget {
   static const width = 360.0;
   final ReceiptData data;
 
-  static const _bold = TextStyle(fontWeight: FontWeight.bold);
-  static const _muted = TextStyle(color: Color(0xff505c60), fontSize: 12);
+  static const _bold = TextStyle(
+    fontFamily: 'NotoSans',
+    fontFamilyFallback: ['NotoSansDevanagari'],
+    fontWeight: FontWeight.bold,
+  );
+  static const _muted = TextStyle(
+    fontFamily: 'NotoSans',
+    fontFamilyFallback: ['NotoSansDevanagari'],
+    color: Color(0xff505c60),
+    fontSize: 12,
+  );
   static const _red = Color(0xffb42318);
   static const _rule = Divider(color: Color(0xffcbd5d5), height: 20);
 
@@ -108,7 +117,13 @@ class ReceiptWidget extends StatelessWidget {
       color: Colors.white,
       padding: const EdgeInsets.all(16),
       child: DefaultTextStyle(
-        style: const TextStyle(fontSize: 14, height: 1.35, color: Color(0xff172529)),
+        style: const TextStyle(
+          fontFamily: 'NotoSans',
+          fontFamilyFallback: ['NotoSansDevanagari'],
+          fontSize: 14,
+          height: 1.35,
+          color: Color(0xff172529),
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -121,7 +136,12 @@ class ReceiptWidget extends StatelessWidget {
                 child: const Text(
                   'VOID / CANCELLED BILL',
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                  style: TextStyle(
+                    fontFamily: 'NotoSans',
+                    fontFamilyFallback: ['NotoSansDevanagari'],
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
             if (data.logoBytes case final logo?)
@@ -129,7 +149,12 @@ class ReceiptWidget extends StatelessWidget {
             Text(
               data.shopName,
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+              style: const TextStyle(
+                fontFamily: 'NotoSans',
+                fontFamilyFallback: ['NotoSansDevanagari'],
+                fontSize: 22,
+                fontWeight: FontWeight.bold,
+              ),
             ),
             if (_text(data.address) case final address?)
               Text(address, textAlign: TextAlign.center),

@@ -86,9 +86,10 @@ class _ShopBillAppState extends ConsumerState<ShopBillApp> {
     final warningColors = ColorScheme.fromSeed(seedColor: Colors.amber);
     return MaterialApp(
       navigatorKey: _navigatorKey,
-      title: 'ShopBill',
+      title: 'Parchi',
       theme: ThemeData(
         useMaterial3: true,
+        fontFamilyFallback: const ['NotoSansDevanagari'],
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
         visualDensity: VisualDensity.standard,
         bannerTheme: MaterialBannerThemeData(

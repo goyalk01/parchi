@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Single-color silhouette with evenOdd cutouts matching ic_launcher_foreground.xml -->
+    <path
+        android:fillColor="#000000"
+        android:fillType="evenOdd"
+        android:pathData="M39,29 L69,29 A4,4 0 0 1 73,33 L73,79 L68.25,74.5 L63.5,79 L58.75,74.5 L54,79 L49.25,74.5 L44.5,79 L39.75,74.5 L35,79 L35,33 A4,4 0 0 1 39,29 Z M44,41 L64,41 A2,2 0 0 1 64,45 L44,45 A2,2 0 0 1 44,41 Z M43.75,51 L64.25,51 A1.75,1.75 0 0 1 64.25,54.5 L43.75,54.5 A1.75,1.75 0 0 1 43.75,51 Z M43.75,60.5 L56.25,60.5 A1.75,1.75 0 0 1 56.25,64 L43.75,64 A1.75,1.75 0 0 1 43.75,60.5 Z" />
+</vector>

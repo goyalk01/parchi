@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Receipt slip (38x50, centered at 54,54; all vertices within 66dp safe zone, max r ~= 31.4dp) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M39,29 L69,29 A4,4 0 0 1 73,33 L73,79 L68.25,74.5 L63.5,79 L58.75,74.5 L54,79 L49.25,74.5 L44.5,79 L39.75,74.5 L35,79 L35,33 A4,4 0 0 1 39,29 Z" />
+    <!-- Three horizontal lines representing receipt entries -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M44,43 L64,43"
+        android:strokeColor="#1F6F5C"
+        android:strokeLineCap="round"
+        android:strokeWidth="4" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M43.75,52.75 L64.25,52.75"
+        android:strokeColor="#1F6F5C"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.5" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M43.75,62.25 L56.25,62.25"
+        android:strokeColor="#1F6F5C"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.5" />
+</vector>

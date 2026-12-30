@@ -50,3 +50,13 @@ Current Drift docs open databases with `drift_flutter`'s `driftDatabase(name: ..
 ## D-07 — Schema discipline before the first real bill
 
 Run the app on your own phone with fake data until the billing and khata flows feel right. From the first real bill on the shopkeeper's phone, treat every schema change as a migration (`schemaVersion` bump plus `onUpgrade` step plus a test).
+
+
+## Stage 6A — App identity, signing, permissions, and fonts
+
+- **Package ID:** Final Android `applicationId` and `namespace` are `com.goyalk01.shopbill` (matching `MainActivity.kt`).
+- **App name & icon:** Launcher label is `Parchi`, with an adaptive vector receipt icon on `#1F6F5C` (plus monochrome themed variant and legacy `mipmap-*dpi` PNG fallback).
+- **Release signing:** `android/app/build.gradle.kts` reads `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` from the environment (decoded from GitHub secrets in CI) and falls back to the `debug` signing config when no keystore is provided.
+- **Storage permissions:** Legacy plugin-added `WRITE_EXTERNAL_STORAGE` is capped at `maxSdkVersion="28"` and `READ_EXTERNAL_STORAGE` at `maxSdkVersion="32"` via `tools:node="replace"`.
+- **Network permission:** `android.permission.INTERNET` is removed from the merged release manifest via `tools:node="remove"` until Drive backup is added (debug/profile overlays retain it for tooling).
+- **Bundled fonts:** Registered `NotoSans` and `NotoSansDevanagari` (weights 400 and 700) from `assets/fonts/`, set `NotoSansDevanagari` as the app theme `fontFamilyFallback`, and applied both families across `ReceiptWidget` text styles for consistent Devanagari rendering.
