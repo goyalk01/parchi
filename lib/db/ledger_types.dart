@@ -7,6 +7,14 @@ typedef DatabaseSummary = ({
   String sqliteVersion,
 });
 
+typedef CustomerRecord = ({
+  int id,
+  String? name,
+  String? phone,
+  String? notes,
+  int createdAt,
+});
+
 String? billPrefixError(String input) {
   final prefix = input.trim();
   if (prefix.isEmpty || prefix.runes.length > 10 || RegExp(r'\s').hasMatch(prefix)) {
@@ -91,4 +99,30 @@ class VoidPreview {
   final bool isAlreadyVoid;
   final int billPaymentsToReversePaise;
   final int linkedAdvancePaise;
+}
+
+class CustomerPaymentRow {
+  const CustomerPaymentRow({
+    required this.paymentId,
+    required this.amountPaise,
+    required this.mode,
+    required this.status,
+    this.note,
+    required this.paidAt,
+    this.billId,
+    this.sourceBillId,
+    this.billNumber,
+    this.sourceBillNumber,
+  });
+
+  final int paymentId;
+  final int amountPaise;
+  final String mode;
+  final String status;
+  final String? note;
+  final int paidAt;
+  final int? billId;
+  final int? sourceBillId;
+  final String? billNumber;
+  final String? sourceBillNumber;
 }

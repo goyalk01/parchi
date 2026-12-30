@@ -7,6 +7,8 @@ import 'db/ledger_types.dart';
 import 'features/billing/billing_screen.dart';
 import 'features/bills/bill_detail_screen.dart';
 import 'features/bills/bills_tab.dart';
+import 'features/customers/customers_tab.dart';
+import 'features/reports/reports_tab.dart';
 import 'features/settings/restore_screen.dart';
 import 'features/settings/settings_tab.dart';
 import 'features/setup/setup_screen.dart';
@@ -203,6 +205,10 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       MaterialPageRoute(builder: (_) => BillDetailScreen(billId: id)),
     );
     if (!mounted || duplicate == null) return;
+    _duplicateBill(duplicate);
+  }
+
+  void _duplicateBill(ReceiptData duplicate) {
     ref.read(billingDraftProvider.notifier).duplicate(duplicate);
     setState(() {
       // Recreate local editors so tender, overrides and partial input cannot leak.
@@ -228,11 +234,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
             onOpenSettings: () => _selectTab(_settingsIndex),
           ),
           BillsTab(onOpenBill: _openBill),
-          for (final destination in _destinations.sublist(2, _settingsIndex))
-            Scaffold(
-              appBar: AppBar(title: Text(destination.label)),
-              body: Center(child: Text('${destination.label} is coming soon.')),
-            ),
+          CustomersTab(onDuplicateBill: _duplicateBill),
+          const ReportsTab(),
           SettingsTab(
             profile: widget.profile,
             onBusyChanged: (busy) => setState(() => _settingsBusy = busy),

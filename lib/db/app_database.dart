@@ -429,6 +429,89 @@ class AppDatabase extends _$AppDatabase {
         .write(const PaymentsCompanion(status: Value('void')));
     return changed > 0;
   }
+
+  Stream<List<CustomerPaymentRow>> watchCustomerPayments(int customerId) {
+    return customSelect(
+      '''
+        SELECT p.id,
+               p.amount_paise,
+               p.mode,
+               p.status,
+               p.note,
+               p.paid_at,
+               p.bill_id,
+               p.source_bill_id,
+               b.bill_number AS bill_number,
+               sb.bill_number AS source_bill_number
+        FROM payments p
+        LEFT JOIN bills b ON b.id = p.bill_id
+        LEFT JOIN bills sb ON sb.id = p.source_bill_id
+        WHERE p.customer_id = ?
+        ORDER BY p.paid_at DESC, p.id DESC
+      ''',
+      variables: [Variable<int>(customerId)],
+      readsFrom: {payments, bills},
+    ).watch().map(
+      (rows) => [
+        for (final row in rows)
+          CustomerPaymentRow(
+            paymentId: row.read<int>('id'),
+            amountPaise: row.read<int>('amount_paise'),
+            mode: row.read<String>('mode'),
+            status: row.read<String>('status'),
+            note: row.readNullable<String>('note'),
+            paidAt: row.read<int>('paid_at'),
+            billId: row.readNullable<int>('bill_id'),
+            sourceBillId: row.readNullable<int>('source_bill_id'),
+            billNumber: row.readNullable<String>('bill_number'),
+            sourceBillNumber: row.readNullable<String>('source_bill_number'),
+          ),
+      ],
+    );
+  }
+
+  Stream<CustomerRecord?> watchCustomerById(int customerId) {
+    final query = select(customers)..where((c) => c.id.equals(customerId));
+    return query.watchSingleOrNull().map(
+      (row) => row == null
+          ? null
+          : (
+              id: row.id,
+              name: row.name,
+              phone: row.phone,
+              notes: row.notes,
+              createdAt: row.createdAt,
+            ),
+    );
+  }
+
+  Future<String?> findCustomerDisplayNameByPhone(
+    String normalizedPhone, {
+    int? excludeCustomerId,
+  }) async {
+    final row = await (select(customers)
+          ..where((c) => c.phone.equals(normalizedPhone)))
+        .getSingleOrNull();
+    if (row == null || row.id == excludeCustomerId) return null;
+    return row.name ?? row.phone;
+  }
+
+  Future<void> updateCustomer({
+    required int id,
+    String? name,
+    String? phone,
+    String? notes,
+  }) async {
+    final changed = await (update(customers)..where((c) => c.id.equals(id)))
+        .write(
+          CustomersCompanion(
+            name: Value(_trimToNull(name)),
+            phone: Value(_trimToNull(phone)),
+            notes: Value(_trimToNull(notes)),
+          ),
+        );
+    if (changed == 0) throw StateError('Customer $id does not exist.');
+  }
 }
 
 Value<String?> _optionalText(String? text) {
