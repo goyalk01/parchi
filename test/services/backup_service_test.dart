@@ -72,6 +72,7 @@ void main() {
     expect(preview.activeBillCount, 1);
     expect(preview.customerCount, 1);
     expect(preview.hasRequiredTables, isTrue);
+    expect(preview.hasRequiredTriggers, isTrue);
     expect(preview.sizeBytes, await raw.length());
   });
 
@@ -134,5 +135,37 @@ void main() {
     }
     final names = await safety.list().map((file) => path.basename(file.path)).toList();
     expect(names, unorderedEquals([safetyCopyFileName(testEpoch + 2), safetyCopyFileName(testEpoch + 3)]));
+  });
+
+  test('inspection flags a backup missing a required accounting trigger', () async {
+    final filePath = path.join(directory.path, 'missing_trigger.db');
+    final db = openAt(filePath);
+    await seedShop(db);
+    await db.customStatement('DROP TRIGGER trg_bills_immutable');
+    await db.close();
+
+    final preview = await inspectBackup(File(filePath));
+    expect(preview.integrityOk, isTrue);
+    expect(preview.hasRequiredTables, isTrue);
+    expect(preview.hasRequiredTriggers, isFalse);
+  });
+
+  test('prepareBackupFile rejects oversized compressed and decompressed inputs', () async {
+    final work = Directory(path.join(directory.path, 'oversized_work'));
+    final tooBig = Uint8List(maxBackupCompressedBytes + 1);
+    await expectLater(
+      prepareBackupFile(bytes: tooBig, workDir: work),
+      throwsMessage('too large'),
+    );
+
+    final gzipped = Uint8List.fromList(gzip.encode(Uint8List(2048)));
+    await expectLater(
+      prepareBackupFile(
+        bytes: gzipped,
+        workDir: work,
+        maxDecompressedBytes: 1024,
+      ),
+      throwsMessage('too large'),
+    );
   });
 }

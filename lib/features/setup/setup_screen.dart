@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../db/app_database.dart';
+import '../../db/ledger_types.dart';
 import '../../domain/phone.dart';
 import '../../providers/app_providers.dart';
 import '../../services/shop_logo_picker.dart';
@@ -63,6 +64,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
     }
   }
 
+  String? get _prefixError => billPrefixError(_billPrefix.text);
+
   Future<void> _pickLogo() async {
     if (_pickingLogo || _saving) return;
     setState(() {
@@ -94,6 +97,17 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
       _details.expand();
       return;
     }
+    if (_prefixError != null) {
+      _details.expand();
+      setState(() {});
+      return;
+    }
+    final logoBytes = _logoBytes;
+    if (logoBytes != null && logoBytes.lengthInBytes > 65536) {
+      _details.expand();
+      setState(() => _logoError = 'The shop logo must be at most 64 KB.');
+      return;
+    }
 
     FocusScope.of(context).unfocus();
     setState(() {
@@ -112,9 +126,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
           upiId: Value.absentIfNull(_optionalText(_upiId)),
           address: Value.absentIfNull(_optionalText(_address)),
           gstin: Value.absentIfNull(_optionalText(_gstin)),
-          billPrefix: Value.absentIfNull(_optionalText(_billPrefix)),
-          logoBytes: Value.absentIfNull(_logoBytes),
-          updatedAt: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+          billPrefix: Value(_billPrefix.text.trim()),
+          logoBytes: Value.absentIfNull(logoBytes),
+          updatedAt: ref.read(nowEpochProvider)(),
         ),
       );
     } catch (_) {
@@ -250,7 +264,11 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
         TextField(
           controller: _billPrefix,
           enabled: !_saving,
-          decoration: const InputDecoration(labelText: 'Bill Prefix'),
+          decoration: InputDecoration(
+            labelText: 'Bill Prefix',
+            errorText: _prefixError,
+          ),
+          onChanged: (_) => setState(() {}),
         ),
         if (logo != null) ShopLogoPreview(bytes: logo),
         if (_logoError case final message?)

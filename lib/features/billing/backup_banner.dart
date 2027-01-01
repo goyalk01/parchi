@@ -25,6 +25,7 @@ class BackupBanner extends ConsumerWidget {
       return const SizedBox.shrink();
     }
     final dismissed = ref.watch(backupBannerDismissedProvider);
+    if (dismissed) return const SizedBox.shrink();
     final age = backupAgeText(lastBackupEpoch: backup.value, nowEpoch: nowEpoch);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -36,36 +37,30 @@ class BackupBanner extends ConsumerWidget {
         ? theme.bannerTheme.contentTextStyle?.color ?? colors.onTertiaryContainer
         : colors.onErrorContainer;
 
-    return Visibility(
-      visible: !dismissed,
-      maintainState: true,
-      maintainAnimation: true,
-      maintainSize: true,
-      child: Material(
-        color: background,
-        child: Row(
-          children: [
-            Expanded(
-              child: TextButton(
-                onPressed: onOpenSettings,
-                style: TextButton.styleFrom(
-                  foregroundColor: foreground,
-                  alignment: Alignment.centerLeft,
-                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.compact),
-                ),
-                child: Text('Last backup: $age. Back up now'),
+    return Material(
+      color: background,
+      child: Row(
+        children: [
+          Expanded(
+            child: TextButton(
+              onPressed: onOpenSettings,
+              style: TextButton.styleFrom(
+                foregroundColor: foreground,
+                alignment: Alignment.centerLeft,
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.compact),
               ),
+              child: Text('Last backup: $age. Back up now'),
             ),
-            TextFieldTapRegion(
-              child: IconButton(
-                onPressed: ref.read(backupBannerDismissedProvider.notifier).dismiss,
-                tooltip: 'Dismiss backup reminder',
-                color: foreground,
-                icon: const Icon(Icons.close),
-              ),
+          ),
+          TextFieldTapRegion(
+            child: IconButton(
+              onPressed: ref.read(backupBannerDismissedProvider.notifier).dismiss,
+              tooltip: 'Dismiss backup reminder',
+              color: foreground,
+              icon: const Icon(Icons.close),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

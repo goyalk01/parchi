@@ -83,7 +83,11 @@ jobs:
               printf 'ANDROID_KEYSTORE_PASSWORD=%s\n' "$KEYSTORE_PASSWORD"
               printf 'ANDROID_KEY_ALIAS=%s\n' "$KEY_ALIAS"
               printf 'ANDROID_KEY_PASSWORD=%s\n' "$KEY_PASSWORD"
+              printf 'SIGNING_MODE=release\n'
             } >> "$GITHUB_ENV"
+          else
+            printf 'SIGNING_MODE=debug\n' >> "$GITHUB_ENV"
+            echo '::warning::Release keystore secrets are missing; APK will be DEBUG-SIGNED and cannot update over a release-signed install.'
           fi
 
       - name: Build Universal Release APK
@@ -105,6 +109,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v6
         with:
-          name: shopbill-release-apk
+          name: ${{ env.SIGNING_MODE == 'release' && 'parchi-release-apk' || 'parchi-debug-signed-apk' }}
           path: build/app/outputs/flutter-apk/app-release.apk
           retention-days: 14

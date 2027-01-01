@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart' show getApplicationSupportDirectory;
+import 'package:share_plus/share_plus.dart' show ShareResultStatus;
 
 import '../../db/ledger_types.dart';
 import '../../providers/app_providers.dart';
@@ -74,10 +75,13 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
       if (!mounted) return;
       final createdEpoch = nowEpoch();
       if (share) {
-        await Future.wait<void>([
-          shareLocalFile(file, mimeType: 'application/gzip'),
-          _recordBackup(createdEpoch),
-        ]);
+        final result = await shareLocalFile(file, mimeType: 'application/gzip');
+        if (!mounted) return;
+        if (result.status != ShareResultStatus.dismissed) {
+          await _recordBackup(createdEpoch);
+        } else {
+          _message('Backup share cancelled');
+        }
       } else {
         final saved = await saveLocalFileToDownloads(
           name: path.basenameWithoutExtension(file.path),
@@ -85,7 +89,11 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
           fileExtension: 'gz',
           mimeType: MimeType.other,
         );
-        if (!mounted || !saved) return;
+        if (!mounted) return;
+        if (!saved) {
+          _message('Backup not saved');
+          return;
+        }
         await _recordBackup(createdEpoch);
         if (mounted) _message('Backup saved.');
       }

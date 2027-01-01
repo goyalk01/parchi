@@ -3,6 +3,7 @@ import 'dart:typed_data' as typed;
 import 'package:drift/drift.dart';
 
 import '../db/app_database.dart';
+import '../features/shared/payment_labels.dart';
 
 class ReceiptLine {
   const ReceiptLine({
@@ -125,12 +126,12 @@ Future<ReceiptData> loadReceiptData(
     final modes = <String>{};
     for (final payment in payments) {
       paid += payment.amountPaise;
-      modes.add(switch (payment.mode) {
-        'cash' => 'Cash',
-        'upi' => 'UPI',
-        'bank' => 'Bank',
-        _ => 'Other',
-      });
+      modes.add(paymentModeLabel(payment.mode));
+    }
+    if (bill.status == 'active' && customerId != null) {
+      final statuses = await db.computeFifoStatusesForCustomer(customerId);
+      final fifo = statuses[billId];
+      if (fifo != null) paid = fifo.allocatedPaise;
     }
     return ReceiptData(
       shopName: _nonBlank(bill.shopNameOverride) ?? shop.shopName,

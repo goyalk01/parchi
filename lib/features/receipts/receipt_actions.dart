@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers/app_providers.dart';
 import '../../services/receipt_data.dart';
+import '../shared/app_spacing.dart';
 
 class ReceiptActions extends ConsumerStatefulWidget {
   const ReceiptActions({
@@ -49,7 +50,14 @@ class _ReceiptActionsState extends ConsumerState<ReceiptActions> {
         await service.shareReceiptPng(png.file);
       } else {
         final saved = await service.saveReceiptToDownloads(png.bytes, data.billNumber);
-        if (mounted && saved) setState(() => _message = 'Receipt saved.');
+        if (!mounted) return;
+        if (saved) {
+          setState(() => _message = 'Receipt saved.');
+        } else {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            const SnackBar(content: Text('Could not save receipt')),
+          );
+        }
       }
     } catch (_) {
       if (mounted) {
@@ -71,14 +79,21 @@ class _ReceiptActionsState extends ConsumerState<ReceiptActions> {
       children: [
         Wrap(
           alignment: WrapAlignment.center,
-          spacing: 8,
-          runSpacing: 8,
+          spacing: AppSpacing.compact,
+          runSpacing: AppSpacing.compact,
           children: [
-            FilledButton.icon(
-              onPressed: enabled ? () => _export(share: true) : null,
-              icon: const Icon(Icons.share_outlined),
-              label: Text(widget.onSuccessSheet ? 'Share Receipt (PNG)' : 'Share PNG'),
-            ),
+            if (widget.onSuccessSheet)
+              FilledButton.tonalIcon(
+                onPressed: enabled ? () => _export(share: true) : null,
+                icon: const Icon(Icons.share_outlined),
+                label: const Text('Share Receipt (PNG)'),
+              )
+            else
+              FilledButton.icon(
+                onPressed: enabled ? () => _export(share: true) : null,
+                icon: const Icon(Icons.share_outlined),
+                label: const Text('Share PNG'),
+              ),
             OutlinedButton.icon(
               onPressed: enabled ? () => _export(share: false) : null,
               icon: const Icon(Icons.download_outlined),

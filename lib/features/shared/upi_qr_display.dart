@@ -53,10 +53,15 @@ class UpiQrDisplay extends StatelessWidget {
         ),
         if (uri != null && trimmedUpi != null) ...[
           Center(
-            child: QrImageView(
-              data: uri,
-              size: _qrSize,
-              backgroundColor: qrBackground,
+            child: Container(
+              color: qrBackground,
+              padding: const EdgeInsets.all(AppSpacing.compact),
+              child: QrImageView(
+                data: uri,
+                size: _qrSize,
+                backgroundColor: qrBackground,
+                errorCorrectionLevel: QrErrorCorrectLevel.M,
+              ),
             ),
           ),
           Text(trimmedUpi, textAlign: TextAlign.center),

@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shopbill/app.dart';
 import 'package:shopbill/db/app_database.dart';
 import 'package:shopbill/domain/checkout_payment_plan.dart';
+import 'package:shopbill/features/billing/backup_banner.dart';
 import 'package:shopbill/features/billing/quick_entry.dart';
 import 'package:shopbill/features/settings/catalog_screen.dart';
 import 'package:shopbill/providers/app_providers.dart';
@@ -114,7 +115,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
-    testWidgets('dismissing the reminder preserves the focused quick-entry layout', (tester) async {
+    testWidgets('dismissing the reminder collapses the banner and keeps focus', (tester) async {
       await open(tester, const ShopBillApp());
       final entry = find.byType(QuickEntry);
       final nameField = find.descendant(of: entry, matching: find.byType(TextField)).first;
@@ -122,11 +123,10 @@ void main() {
       await tester.pump();
       final focus = tester.widget<TextField>(nameField).focusNode;
       expect(focus?.hasFocus, isTrue);
-      final position = tester.getTopLeft(entry);
       await tester.tap(find.byTooltip('Dismiss backup reminder'));
       await tester.pump();
-      expect(reminder.hitTestable(), findsNothing);
-      expect(tester.getTopLeft(entry), position);
+      expect(reminder, findsNothing);
+      expect(tester.getSize(find.byType(BackupBanner)).height, 0);
       expect(focus?.hasFocus, isTrue);
       await tester.pumpWidget(const SizedBox.shrink());
     });

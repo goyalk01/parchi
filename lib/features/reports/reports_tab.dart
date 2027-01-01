@@ -5,21 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
 import '../../db/app_database.dart';
+import '../../db/ledger_types.dart';
 import '../../domain/money.dart';
 import '../../domain/query_helpers.dart';
 import '../../providers/app_providers.dart';
 import '../shared/app_spacing.dart';
-
-typedef _DailySummaryView = ({
-  int billCount,
-  int totalSalesPaise,
-  int cashCollectedPaise,
-  int upiCollectedPaise,
-  int bankCollectedPaise,
-  int otherCollectedPaise,
-  int totalCollectedPaise,
-  int newUdhaarPaise,
-});
 
 class ReportsTab extends ConsumerStatefulWidget {
   const ReportsTab({super.key});
@@ -32,7 +22,7 @@ class _ReportsTabState extends ConsumerState<ReportsTab> {
   late DateTime _selectedDate;
   AppDatabase? _db;
   DateTime? _streamDate;
-  Stream<_DailySummaryView>? _summaryStream;
+  Stream<DailyReportSummary>? _summaryStream;
 
   @override
   void initState() {
@@ -48,18 +38,7 @@ class _ReportsTabState extends ConsumerState<ReportsTab> {
     _db = db;
     _streamDate = _selectedDate;
     final range = localDayEpochRange(_selectedDate);
-    _summaryStream = db.dailySummary(range.start, range.end).watchSingle().map(
-      (row) => (
-        billCount: row.billCount,
-        totalSalesPaise: row.totalSalesPaise,
-        cashCollectedPaise: row.cashCollectedPaise,
-        upiCollectedPaise: row.upiCollectedPaise,
-        bankCollectedPaise: row.bankCollectedPaise,
-        otherCollectedPaise: row.otherCollectedPaise,
-        totalCollectedPaise: row.totalCollectedPaise,
-        newUdhaarPaise: row.newUdhaarPaise,
-      ),
-    );
+    _summaryStream = db.watchDailyReportSummary(range.start, range.end);
   }
 
   void _shiftDay(int delta) {
@@ -170,7 +149,7 @@ class _ReportsTabState extends ConsumerState<ReportsTab> {
             ],
           ),
           const SizedBox(height: AppSpacing.field),
-          StreamBuilder<_DailySummaryView>(
+          StreamBuilder<DailyReportSummary>(
             stream: _summaryStream,
             builder: (context, snapshot) {
               if (snapshot.hasError) {

@@ -8,7 +8,10 @@ import '../db/app_database.dart';
 import 'backup_policy.dart';
 
 const backupsCacheFolder = 'backups_cache';
+const maxBackupCompressedBytes = 25 * 1024 * 1024;
+const maxBackupDecompressedBytes = 100 * 1024 * 1024;
 const _invalidBackup = FormatException('This file is not a ShopBill backup.');
+const _backupTooLarge = FormatException('This backup file is too large to restore.');
 
 Future<String> liveDatabasePath(AppDatabase db) async {
   final row = await db.customSelect(
@@ -48,6 +51,7 @@ class BackupPreview {
     required this.customerCount,
     required this.sizeBytes,
     required this.hasRequiredTables,
+    required this.hasRequiredTriggers,
   });
 
   final int userVersion;
@@ -57,6 +61,7 @@ class BackupPreview {
   final int customerCount;
   final int sizeBytes;
   final bool hasRequiredTables;
+  final bool hasRequiredTriggers;
 }
 
 const _requiredTables = {
@@ -66,6 +71,14 @@ const _requiredTables = {
   'bills',
   'bill_items',
   'payments',
+};
+
+const _requiredTriggers = {
+  'trg_payments_match_bill_customer',
+  'trg_payments_validate_bill',
+  'trg_payments_match_source_bill_customer',
+  'trg_payments_immutable',
+  'trg_bills_immutable',
 };
 
 Future<BackupPreview> inspectBackup(File dbFile) async {
@@ -81,10 +94,13 @@ Future<BackupPreview> inspectBackup(File dbFile) async {
     final tables = db.select("SELECT name FROM sqlite_master WHERE type = 'table'");
     final names = {for (final row in tables) row['name'] as String};
     final hasTables = names.containsAll(_requiredTables);
+    final triggers = db.select("SELECT name FROM sqlite_master WHERE type = 'trigger'");
+    final triggerNames = {for (final row in triggers) row['name'] as String};
+    final hasTriggers = triggerNames.containsAll(_requiredTriggers);
     String? shopName;
     var billCount = 0;
     var customerCount = 0;
-    if (ok && hasTables) {
+    if (ok && hasTables && hasTriggers) {
       final shop = db.select('SELECT shop_name FROM shop_profile WHERE id = 1');
       if (shop.isNotEmpty) shopName = shop.single['shop_name'] as String?;
       billCount = db.select(
@@ -102,6 +118,7 @@ Future<BackupPreview> inspectBackup(File dbFile) async {
       customerCount: customerCount,
       sizeBytes: size,
       hasRequiredTables: hasTables,
+      hasRequiredTriggers: hasTriggers,
     );
   } catch (_) {
     throw _invalidBackup;
@@ -122,7 +139,10 @@ bool _hasSqliteHeader(List<int> bytes) {
 Future<File> prepareBackupFile({
   required Uint8List bytes,
   required Directory workDir,
+  int maxCompressedBytes = maxBackupCompressedBytes,
+  int maxDecompressedBytes = maxBackupDecompressedBytes,
 }) async {
+  if (bytes.lengthInBytes > maxCompressedBytes) throw _backupTooLarge;
   await workDir.create(recursive: true);
   final candidate = File(path.join(workDir.path, 'restore_candidate.db'));
   if (await candidate.exists()) await candidate.delete();
@@ -130,11 +150,21 @@ Future<File> prepareBackupFile({
   final List<int> decoded;
   if (bytes.length >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b) {
     try {
-      decoded = gzip.decode(bytes);
+      final builder = BytesBuilder(copy: false);
+      var total = 0;
+      await for (final chunk in gzip.decoder.bind(Stream<List<int>>.value(bytes))) {
+        total += chunk.length;
+        if (total > maxDecompressedBytes) throw _backupTooLarge;
+        builder.add(chunk);
+      }
+      decoded = builder.takeBytes();
+    } on FormatException {
+      rethrow;
     } catch (_) {
       throw _invalidBackup;
     }
   } else {
+    if (bytes.lengthInBytes > maxDecompressedBytes) throw _backupTooLarge;
     decoded = bytes;
   }
   if (!_hasSqliteHeader(decoded)) throw _invalidBackup;

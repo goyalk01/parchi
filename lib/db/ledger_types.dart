@@ -126,3 +126,25 @@ class CustomerPaymentRow {
   final String? billNumber;
   final String? sourceBillNumber;
 }
+
+class DailyReportSummary {
+  const DailyReportSummary({
+    required this.billCount,
+    required this.totalSalesPaise,
+    required this.cashCollectedPaise,
+    required this.upiCollectedPaise,
+    required this.bankCollectedPaise,
+    required this.otherCollectedPaise,
+    required this.totalCollectedPaise,
+    required this.newUdhaarPaise,
+  });
+
+  final int billCount;
+  final int totalSalesPaise;
+  final int cashCollectedPaise;
+  final int upiCollectedPaise;
+  final int bankCollectedPaise;
+  final int otherCollectedPaise;
+  final int totalCollectedPaise;
+  final int newUdhaarPaise;
+}

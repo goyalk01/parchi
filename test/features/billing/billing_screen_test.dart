@@ -131,8 +131,7 @@ void main() {
     );
     await tester.enterText(field('Customer name'), 'Asha');
     await tap(tester, 'Create Customer');
-    expect(find.text('Asha'), findsOneWidget);
-    await tap(tester, 'Save Bill');
+    expect(find.text('Bill INV-1 Saved'), findsOneWidget);
 
     final customer = await db.select(db.customers).getSingle();
     final bill = await db.select(db.bills).getSingle();
@@ -233,6 +232,49 @@ void main() {
     await tap(tester, 'Save Bill');
     expect((await db.select(db.bills).getSingle()).totalPaise, 0);
     expect(await db.select(db.payments).get(), isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('compact 360x640 layout with keyboard inset avoids overflow', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(360, 640);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          nowEpochProvider.overrideWithValue(() => epoch),
+        ],
+        child: MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(360, 640),
+              viewInsets: EdgeInsets.only(bottom: 280),
+              textScaler: TextScaler.linear(1.3),
+            ),
+            child: BillingScreen(
+              shopName: 'Corner Shop',
+              onOpenBill: (_) {},
+              onOpenSettings: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(field('Item name'), 'Sugar');
+    await tester.enterText(field('Amount'), '100');
+    await tap(tester, '+ Add');
+
+    expect(tester.takeException(), isNull);
+    expect(find.widgetWithText(FilledButton, 'Save Bill'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

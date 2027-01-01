@@ -1,10 +1,10 @@
 // ignore_for_file: deprecated_member_use
 
 import 'package:flutter/material.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../domain/money.dart';
-import '../../domain/upi_uri.dart';
+import '../shared/app_spacing.dart';
+import '../shared/upi_qr_display.dart';
 
 enum UpiDecision { paid, udhaar }
 
@@ -23,35 +23,16 @@ class UpiConfirmSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final amount = formatRupees(amountPaise);
-    final uri = buildUpiPaymentUri(
-      upiId: upiId,
-      payeeName: payeeName,
-      amountPaise: amountPaise,
-      transactionNote: 'Bill payment',
-    );
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 8,
+      spacing: AppSpacing.compact,
       children: [
-        Text(
-          uri == null ? 'Waiting for UPI payment of $amount' : 'Pay $amount by UPI',
-          style: Theme.of(context).textTheme.titleLarge,
-          textAlign: TextAlign.center,
-        ),
-        if (uri != null) ...[
-          Center(
-            child: QrImageView(
-              data: uri,
-              size: 200,
-              backgroundColor: Colors.white,
-            ),
-          ),
-          Text(upiId!, textAlign: TextAlign.center),
-        ],
-        const Text(
-          'Confirm only after you receive the payment.',
-          textAlign: TextAlign.center,
+        UpiQrDisplay(
+          upiId: upiId,
+          payeeName: payeeName,
+          amountPaise: amountPaise,
+          transactionNote: 'Bill payment',
         ),
         FilledButton(
           onPressed: () => Navigator.pop(context, UpiDecision.paid),

@@ -7,6 +7,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../../domain/money.dart';
 import '../../domain/upi_uri.dart';
 import '../../services/receipt_data.dart';
+import '../shared/app_spacing.dart';
 
 DateTime _local(int epoch) => DateTime.fromMillisecondsSinceEpoch(epoch * 1000);
 
@@ -121,7 +122,7 @@ class ReceiptWidget extends StatelessWidget {
           fontFamily: 'NotoSans',
           fontFamilyFallback: ['NotoSansDevanagari'],
           fontSize: 14,
-          height: 1.35,
+          height: 1.5,
           color: Color(0xff172529),
         ),
         child: Column(
@@ -203,7 +204,16 @@ class ReceiptWidget extends StatelessWidget {
               _rule,
               Text('Pay ${formatRupees(data.duePaise)} by UPI', textAlign: TextAlign.center),
               Center(
-                child: QrImageView(data: uri, size: 156, backgroundColor: Colors.white),
+                child: Container(
+                  color: Colors.white,
+                  padding: const EdgeInsets.all(AppSpacing.compact),
+                  child: QrImageView(
+                    data: uri,
+                    size: 156,
+                    backgroundColor: Colors.white,
+                    errorCorrectionLevel: QrErrorCorrectLevel.M,
+                  ),
+                ),
               ),
               Text(data.upiId!, style: _bold, textAlign: TextAlign.center),
               Text('Balance as on $asOf', style: _muted, textAlign: TextAlign.center),

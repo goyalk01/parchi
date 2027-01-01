@@ -4,7 +4,8 @@ import 'dart:typed_data';
 import 'package:file_saver/file_saver.dart' show FileSaver, MimeType;
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart' show getTemporaryDirectory;
-import 'package:share_plus/share_plus.dart' show ShareParams, SharePlus, XFile;
+import 'package:share_plus/share_plus.dart'
+    show ShareParams, SharePlus, ShareResult, XFile;
 
 Future<Directory> temporarySubdirectory(String name) async {
   final temp = await getTemporaryDirectory();
@@ -30,11 +31,13 @@ Future<void> clearOldCachedFiles(
   }
 }
 
-Future<void> shareLocalFile(File file, {required String mimeType, String? text}) async {
-  await SharePlus.instance.share(
-    ShareParams(files: [XFile(file.path, mimeType: mimeType)], text: text),
-  );
-}
+Future<ShareResult> shareLocalFile(
+  File file, {
+  required String mimeType,
+  String? text,
+}) => SharePlus.instance.share(
+  ShareParams(files: [XFile(file.path, mimeType: mimeType)], text: text),
+);
 
 Future<bool> saveLocalFileToDownloads({
   required String name,

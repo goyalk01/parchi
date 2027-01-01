@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
 import '../domain/checkout_payment_plan.dart';
+import '../domain/fifo_allocation.dart';
 import 'ledger_types.dart';
 
 part 'app_database.g.dart';
@@ -511,6 +512,161 @@ class AppDatabase extends _$AppDatabase {
           ),
         );
     if (changed == 0) throw StateError('Customer $id does not exist.');
+  }
+
+  Future<Map<int, BillFifoStatus>> computeFifoStatusesForCustomer(
+    int customerId,
+  ) async {
+    final rows = await customerBillsForFifo(customerId).get();
+    final lumpSum = await customerLumpSumPaid(customerId).getSingle();
+    final summary = computeCustomerFifo(
+      activeBills: [
+        for (final row in rows)
+          BillFifoInput(
+            row.billId,
+            row.billNumber,
+            row.createdAt,
+            row.totalPaise,
+            row.directPaidPaise,
+          ),
+      ],
+      lumpSumPaidPaise: lumpSum,
+    );
+    return {
+      for (final status in summary.billsNewestFirst) status.bill.billId: status,
+    };
+  }
+
+  Future<Map<int, BillFifoStatus>> computeFifoStatusesForCustomers(
+    Iterable<int> customerIds,
+  ) async {
+    final uniqueIds = customerIds.toSet();
+    final merged = <int, BillFifoStatus>{};
+    for (final customerId in uniqueIds) {
+      merged.addAll(await computeFifoStatusesForCustomer(customerId));
+    }
+    return merged;
+  }
+
+  Future<DailyReportSummary> getDailyReportSummary(int dayStart, int dayEnd) {
+    return transaction(() => _readDailyReportSummary(dayStart, dayEnd));
+  }
+
+  Stream<DailyReportSummary> watchDailyReportSummary(int dayStart, int dayEnd) {
+    return dailySummary(dayStart, dayEnd).watchSingle().asyncMap(
+      (_) => getDailyReportSummary(dayStart, dayEnd),
+    );
+  }
+
+  Future<DailyReportSummary> _readDailyReportSummary(
+    int dayStart,
+    int dayEnd,
+  ) async {
+    final base = await dailySummary(dayStart, dayEnd).getSingle();
+    final periodBills = await customSelect(
+      '''
+        SELECT b.id,
+               b.customer_id,
+               b.total_paise,
+               COALESCE((SELECT SUM(p.amount_paise) FROM payments p
+                         WHERE p.bill_id = b.id
+                           AND p.status = 'active'
+                           AND p.paid_at < ?), 0) AS direct_paid_paise
+        FROM bills b
+        WHERE b.status = 'active'
+          AND b.created_at >= ?
+          AND b.created_at < ?
+      ''',
+      variables: [
+        Variable<int>(dayEnd),
+        Variable<int>(dayStart),
+        Variable<int>(dayEnd),
+      ],
+      readsFrom: {bills, payments},
+    ).get();
+
+    var newUdhaarPaise = 0;
+    final customerIds = <int>{};
+    for (final row in periodBills) {
+      final customerId = row.readNullable<int>('customer_id');
+      if (customerId == null) {
+        final remaining =
+            row.read<int>('total_paise') - row.read<int>('direct_paid_paise');
+        if (remaining > 0) newUdhaarPaise += remaining;
+      } else {
+        customerIds.add(customerId);
+      }
+    }
+
+    for (final customerId in customerIds) {
+      final customerBills = await customSelect(
+        '''
+          SELECT b.id AS bill_id,
+                 b.bill_number,
+                 b.created_at,
+                 b.total_paise,
+                 COALESCE((SELECT SUM(p.amount_paise) FROM payments p
+                           WHERE p.bill_id = b.id
+                             AND p.status = 'active'
+                             AND p.paid_at < ?), 0) AS direct_paid_paise
+          FROM bills b
+          WHERE b.customer_id = ?
+            AND b.status = 'active'
+            AND b.created_at < ?
+          ORDER BY b.created_at ASC, b.id ASC
+        ''',
+        variables: [
+          Variable<int>(dayEnd),
+          Variable<int>(customerId),
+          Variable<int>(dayEnd),
+        ],
+        readsFrom: {bills, payments},
+      ).get();
+
+      final lumpSumRow = await customSelect(
+        '''
+          SELECT COALESCE(SUM(amount_paise), 0) AS total_paise
+          FROM payments
+          WHERE customer_id = ?
+            AND bill_id IS NULL
+            AND status = 'active'
+            AND paid_at < ?
+        ''',
+        variables: [Variable<int>(customerId), Variable<int>(dayEnd)],
+        readsFrom: {payments},
+      ).getSingle();
+
+      final fifo = computeCustomerFifo(
+        activeBills: [
+          for (final row in customerBills)
+            BillFifoInput(
+              row.read<int>('bill_id'),
+              row.read<String>('bill_number'),
+              row.read<int>('created_at'),
+              row.read<int>('total_paise'),
+              row.read<int>('direct_paid_paise'),
+            ),
+        ],
+        lumpSumPaidPaise: lumpSumRow.read<int>('total_paise'),
+      );
+      for (final status in fifo.billsNewestFirst) {
+        if (status.bill.createdAt >= dayStart &&
+            status.bill.createdAt < dayEnd) {
+          newUdhaarPaise += status.remainingDuePaise;
+        }
+      }
+    }
+
+    return DailyReportSummary(
+      billCount: base.billCount,
+      totalSalesPaise: base.totalSalesPaise,
+      cashCollectedPaise: base.cashCollectedPaise,
+      upiCollectedPaise: base.upiCollectedPaise,
+      bankCollectedPaise: base.bankCollectedPaise,
+      otherCollectedPaise: base.otherCollectedPaise,
+      totalCollectedPaise: base.totalCollectedPaise,
+      newUdhaarPaise: newUdhaarPaise,
+    );
   }
 }
 

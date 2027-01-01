@@ -220,4 +220,83 @@ void main() {
     final results = await db.autoSuggestItems(escapeLikePrefix('Tea')).get();
     expect(results.map((row) => row.name), [for (int i = 0; i < 8; i++) 'Tea $i']);
   });
+
+  test('getDailyReportSummary settles same-day udhaar with same-day khata payment', () async {
+    const dayStart = 1700000000;
+    const dayEnd = dayStart + 86400;
+    final customerId = await addCustomer(db, 'Asha');
+    await saveBill(
+      items: [item('Rice', 50000)],
+      tenderedPaise: 0,
+      customerId: customerId,
+      nowEpoch: dayStart + 3600,
+    );
+    await db.recordKhataPayment(
+      customerId: customerId,
+      amountPaise: 50000,
+      mode: PaymentMode.upi,
+      nowEpoch: dayStart + 7200,
+    );
+
+    final report = await db.getDailyReportSummary(dayStart, dayEnd);
+    expect(report.totalSalesPaise, 50000);
+    expect(report.totalCollectedPaise, 50000);
+    expect(report.newUdhaarPaise, 0);
+  });
+
+  test('getDailyReportSummary applies pre-existing advance to today bill', () async {
+    const dayStart = 1700000000;
+    const dayEnd = dayStart + 86400;
+    final customerId = await addCustomer(db, 'Ramesh');
+    await db.recordKhataPayment(
+      customerId: customerId,
+      amountPaise: 20000,
+      mode: PaymentMode.cash,
+      nowEpoch: dayStart - 3600,
+    );
+    await saveBill(
+      items: [item('Flour', 50000)],
+      tenderedPaise: 0,
+      customerId: customerId,
+      nowEpoch: dayStart + 3600,
+    );
+
+    final report = await db.getDailyReportSummary(dayStart, dayEnd);
+    expect(report.totalSalesPaise, 50000);
+    expect(report.totalCollectedPaise, 0);
+    expect(report.newUdhaarPaise, 30000);
+  });
+
+  test('getDailyReportSummary uses FIFO so lump sum clears old udhaar first', () async {
+    const day1Start = 1700000000;
+    const day2Start = day1Start + 86400;
+    const day2End = day2Start + 86400;
+    final customerId = await addCustomer(db, 'Suresh');
+    await saveBill(
+      items: [item('Rice', 50000)],
+      tenderedPaise: 0,
+      customerId: customerId,
+      nowEpoch: day1Start + 3600,
+    );
+    await saveBill(
+      items: [item('Oil', 30000)],
+      tenderedPaise: 0,
+      customerId: customerId,
+      nowEpoch: day2Start + 3600,
+    );
+    await db.recordKhataPayment(
+      customerId: customerId,
+      amountPaise: 40000,
+      mode: PaymentMode.cash,
+      nowEpoch: day2Start + 7200,
+    );
+
+    final day1Report = await db.getDailyReportSummary(day1Start, day2Start);
+    expect(day1Report.newUdhaarPaise, 50000);
+
+    final day2Report = await db.getDailyReportSummary(day2Start, day2End);
+    expect(day2Report.totalSalesPaise, 30000);
+    expect(day2Report.totalCollectedPaise, 40000);
+    expect(day2Report.newUdhaarPaise, 30000);
+  });
 }

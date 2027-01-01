@@ -158,7 +158,7 @@ void main() {
     expect(find.byType(BillsTab), findsOneWidget);
     expect(find.text('Walk-in'), findsOneWidget);
     expect(find.text('Asha'), findsOneWidget);
-    expect(find.text('Part paid'), findsOneWidget);
+    expect(find.text('Partial'), findsOneWidget);
     expect(find.text('Paid'), findsOneWidget);
     expect(find.text('INV-3'), findsNothing);
     expect(
@@ -282,9 +282,9 @@ void main() {
     expect(data.customerName, 'Asha');
     expect(data.customerPhone, '9876543210');
     expect(data.visitNumber, 1);
-    expect(data.paidPaise, 4000);
+    expect(data.paidPaise, 4500);
     expect(data.paymentModeLabel, 'Cash');
-    expect(data.duePaise, 5000);
+    expect(data.duePaise, 4500);
     expect(data.asOfEpoch, testEpoch + 100);
     await tap(tester, 'Download PNG');
     expect(images.downloads, ['INV-3']);

@@ -60,3 +60,8 @@ Run the app on your own phone with fake data until the billing and khata flows f
 - **Storage permissions:** Legacy plugin-added `WRITE_EXTERNAL_STORAGE` is capped at `maxSdkVersion="28"` and `READ_EXTERNAL_STORAGE` at `maxSdkVersion="32"` via `tools:node="replace"`.
 - **Network permission:** `android.permission.INTERNET` is removed from the merged release manifest via `tools:node="remove"` until Drive backup is added (debug/profile overlays retain it for tooling).
 - **Bundled fonts:** Registered `NotoSans` and `NotoSansDevanagari` (weights 400 and 700) from `assets/fonts/`, set `NotoSansDevanagari` as the app theme `fontFamilyFallback`, and applied both families across `ReceiptWidget` text styles for consistent Devanagari rendering.
+
+## Stage 6B-1 — Authoritative CI builds and signing-mode labels
+
+- GitHub Actions (`--build-number=${{ github.run_number }}`) is the single authoritative release APK builder; never install a local default `+1` build over a CI-installed APK.
+- CI exports `SIGNING_MODE=release` when `ANDROID_KEYSTORE_BASE64` is configured and `SIGNING_MODE=debug` with a workflow warning otherwise, labeling artifacts `parchi-release-apk` or `parchi-debug-signed-apk` so a debug-signed APK cannot be mistaken for a release build.

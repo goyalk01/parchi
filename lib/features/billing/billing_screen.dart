@@ -208,38 +208,44 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
       _error = null;
     });
     try {
-      switch (_draft.nextSaveAction) {
-        case SaveAction.blockedEmpty:
-        case SaveAction.blockedCashShort:
-          return;
-        case SaveAction.requireCustomer:
-          await _pickCustomer(requiredForUdhaar: true);
-          return;
-        case SaveAction.showUpiConfirmSheet:
-          final decision = await _sheet<UpiDecision>(
-            UpiConfirmSheet(
-              upiId: widget.upiId,
-              payeeName: _shopOverride ?? widget.shopName,
-              amountPaise: _draft.upiPayablePaise,
-            ),
-          );
-          if (!mounted || decision == null) return;
-          if (decision == UpiDecision.udhaar) {
-            if (_draft.customerId == null) {
-              final picked = await _pickCustomer(requiredForUdhaar: true);
-              if (!mounted || !picked) return;
-            }
-            _notifier.setSelection(PaymentSelection.udhaar);
-            _received.clear();
-          }
-        case SaveAction.saveDirectly:
-          if (_draft.needsLargeAmountConfirm()) {
-            final confirmed = await _confirm(
-              'Save a bill for ${formatRupees(_draft.totalPaise)}?',
-              'Save Bill',
+      var customerPrompts = 0;
+      while (true) {
+        switch (_draft.nextSaveAction) {
+          case SaveAction.blockedEmpty:
+          case SaveAction.blockedCashShort:
+            return;
+          case SaveAction.requireCustomer:
+            if (++customerPrompts > 1) return;
+            final picked = await _pickCustomer(requiredForUdhaar: true);
+            if (!mounted || !picked) return;
+            continue;
+          case SaveAction.showUpiConfirmSheet:
+            final decision = await _sheet<UpiDecision>(
+              UpiConfirmSheet(
+                upiId: widget.upiId,
+                payeeName: _shopOverride ?? widget.shopName,
+                amountPaise: _draft.upiPayablePaise,
+              ),
             );
-            if (!mounted || !confirmed) return;
-          }
+            if (!mounted || decision == null) return;
+            if (decision == UpiDecision.udhaar) {
+              if (_draft.customerId == null) {
+                final picked = await _pickCustomer(requiredForUdhaar: true);
+                if (!mounted || !picked) return;
+              }
+              _notifier.setSelection(PaymentSelection.udhaar);
+              _received.clear();
+            }
+          case SaveAction.saveDirectly:
+            if (_draft.needsLargeAmountConfirm()) {
+              final confirmed = await _confirm(
+                'Save a bill for ${formatRupees(_draft.totalPaise)}?',
+                'Save Bill',
+              );
+              if (!mounted || !confirmed) return;
+            }
+        }
+        break;
       }
       // A full discount can leave a previously typed cash amount in the draft.
       if (_draft.totalPaise == 0) {
@@ -522,7 +528,6 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
         }
       },
       child: Scaffold(
-        resizeToAvoidBottomInset: false,
         appBar: AppBar(
           title: Text(_shopOverride ?? widget.shopName),
           actions: [
@@ -551,16 +556,25 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final height = constraints.maxHeight;
-                final compact = height < 400;
+                final compact = height < 420;
                 final lines = draft.lines;
-                final summaryHeight = height * 0.24;
+                final hasPayment = draft.totalPaise > 0;
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (widget.onOpenSettings case final openSettings?)
-                      BackupBanner(onOpenSettings: openSettings),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: compact ? height * 0.18 : double.infinity,
+                        ),
+                        child: SingleChildScrollView(
+                          child: BackupBanner(onOpenSettings: openSettings),
+                        ),
+                      ),
                     ConstrainedBox(
-                      constraints: BoxConstraints(maxHeight: height * 0.27),
+                      constraints: BoxConstraints(
+                        maxHeight: height * (compact ? 0.30 : 0.27),
+                      ),
                       child: SingleChildScrollView(
                         child: QuickEntry(key: ValueKey(_billGeneration)),
                       ),
@@ -578,19 +592,21 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
                           for (int i = 0; i < lines.length; i++)
                             _line(i, lines[i]),
                           _options(draft),
+                          if (compact && hasPayment) ...[
+                            const Divider(),
+                            _payment(draft),
+                          ],
                         ],
                       ),
                     ),
-                    if (height >= 160) const Divider(),
-                    if (draft.totalPaise > 0)
+                    if (height >= 160) const Divider(height: 1),
+                    if (!compact && hasPayment)
                       ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxHeight: height * (compact ? 0.32 : 0.44),
-                        ),
+                        constraints: BoxConstraints(maxHeight: height * 0.44),
                         child: SingleChildScrollView(child: _payment(draft)),
                       ),
                     ConstrainedBox(
-                      constraints: BoxConstraints(maxHeight: summaryHeight),
+                      constraints: BoxConstraints(maxHeight: height * 0.24),
                       child: SingleChildScrollView(child: _summary(draft)),
                     ),
                   ],

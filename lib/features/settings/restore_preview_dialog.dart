@@ -28,6 +28,9 @@ class RestorePreviewDialog extends StatelessWidget {
   String? get _rejection {
     if (!preview.integrityOk) return 'This backup failed the database integrity check.';
     if (!preview.hasRequiredTables) return 'This backup is missing required ShopBill tables.';
+    if (!preview.hasRequiredTriggers) {
+      return 'This backup is missing required accounting safeguards.';
+    }
     if (compatibility != BackupCompat.ok) return compatMessage(compatibility);
     return null;
   }
@@ -48,7 +51,9 @@ class RestorePreviewDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final rejection = _rejection;
-    final hasCounts = preview.integrityOk && preview.hasRequiredTables;
+    final hasCounts = preview.integrityOk &&
+        preview.hasRequiredTables &&
+        preview.hasRequiredTriggers;
     return AlertDialog(
       scrollable: true,
       title: const Text('Review backup'),
